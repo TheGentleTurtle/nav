@@ -1,8 +1,8 @@
 class Nav < Formula
-  desc "Tiny terminal file navigator with vim keys"
+  desc "Terminal file navigator with arrow and Vim keys"
   homepage "https://github.com/TheGentleTurtle/nav"
-  url "https://github.com/TheGentleTurtle/nav/archive/refs/tags/v1.4.0.tar.gz"
-  sha256 "f96a5442395326d958f8ec0f2bad600dc7df415330f6a041d96fb4cf3b027246"
+  url "https://github.com/TheGentleTurtle/nav/archive/refs/tags/v1.4.1.tar.gz"
+  sha256 "dd2db5167b3e4b200af4648c9b14f5467a3fe3b4861e96928e3e48c5158f4950"
   license "CC-BY-NC-4.0"
 
   depends_on "go" => :build
