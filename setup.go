@@ -317,6 +317,6 @@ func runSetup() {
 		fmt.Fprintln(os.Stderr, "  Settings:   "+nfMsg)
 	}
 	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "  Restart your terminal to load the wrapper. Run nav --guide to practice.")
+	fmt.Fprintln(os.Stderr, "  Restart your terminal to load the wrapper.")
 	fmt.Fprintln(os.Stderr, "")
 }

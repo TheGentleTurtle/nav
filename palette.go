@@ -47,7 +47,7 @@ var commands = []choice{
 	{"First entry", "g"}, {"Last entry", "G"}, {"Page up", "pgup"}, {"Page down", "pgdown"},
 	{"Move up", "k"}, {"Move down", "j"}, {"Move up ten rows", "K"}, {"Move down ten rows", "J"},
 	{"Select highlighted entry", "enter"}, {"Select current directory", " "},
-	{"Start interactive guide", "!"}, {"Settings", ","}, {"Keyboard help", "?"}, {"Quit without selection", "q"},
+	{"Settings", ","}, {"Keyboard help", "?"}, {"Quit without selection", "q"},
 }
 
 var treeCommands = []choice{
@@ -84,7 +84,7 @@ func loadShortcuts() (map[string]string, error) {
 	}
 	for key, target := range keys {
 		r, n := utf8.DecodeRuneInString(key)
-		valid := target == ":"
+		valid := target == ":" || target == "!"
 		for _, c := range commands {
 			if key == ":" || key == c.key {
 				return nil, fmt.Errorf("shortcut %q is already used", key)

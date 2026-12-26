@@ -503,15 +503,6 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if key != "ctrl+c" && m.guide != nil {
 		return m.guideKey(k)
 	}
-	if m.offerGuide && !k.Paste && key != "ctrl+c" {
-		m.offerGuide = false
-		if err := markGuideSeen(); err != nil {
-			m.err = err.Error()
-		}
-		if key == "esc" {
-			return m, nil
-		}
-	}
 	if key != "ctrl+c" && m.panel.kind != closed {
 		return m.panelKey(k)
 	}
@@ -555,7 +546,28 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case modeSettings:
 		return m.updateSettings(key)
 	}
-	if key == "q" && !m.filtering && (!m.loading || len(m.pending) == 0) {
+	quit := key == "q" && !m.filtering && (!m.loading || len(m.pending) == 0)
+	// Leave typeahead in order while the initial listing loads. In particular,
+	// keys after a queued Tab must be handled by practice, never the browser.
+	if m.offerGuide && (!m.loading || key == "esc" || quit) {
+		switch key {
+		case "up", "down", "left", "right", "h", "j", "k", "l":
+			// Keep the reference visible while the user tries the directions.
+		default:
+			m.offerGuide = false
+			if err := markGuideSeen(); err != nil {
+				m.err = err.Error()
+			}
+			switch key {
+			case "esc":
+				m.pending = nil
+				return m, nil
+			case "tab":
+				return m.startGuide(browseLesson)
+			}
+		}
+	}
+	if quit {
 		if m.cancel != nil {
 			m.cancel()
 		}
@@ -628,6 +640,9 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if !m.filtering {
 		if alias, ok := m.shortcuts[key]; ok {
+			if alias == "!" { // Preserve explicitly configured pre-1.4.2 aliases.
+				return m.startGuide(moveLesson)
+			}
 			key = alias
 		}
 	}
@@ -638,8 +653,6 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 	n := len(m.entries)
 	target := m.target()
 	switch key {
-	case "!":
-		return m.startGuide()
 	case ":":
 		return m.openPanel(palette)
 	case "m":

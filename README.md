@@ -1,36 +1,25 @@
 # nav
 
-Browse folders with the keyboard and press Enter to take your shell there. Press `:` to find a command, `t` for a tree, or `!` for a hands-on tour.
+Browse folders with the keyboard and press Enter to take your shell there. Press `:` to find a command or `t` to explore a tree.
 
 **Website:** [getnav.dev](https://getnav.dev)
 
-## Try it in your own folders
+## First time using nav?
 
-Run `nav --guide` in a project you know. You can do this before setting up your shell. The guide opens over the real directory listing and gives you 11 short exercises. Try a fuzzy search, browse inside a folder, explore a tree, or see what a bookmark would do.
+On the first launch after setup, a small card appears over your folders. Try either set of keys while the card is visible. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
 
-```text
-~/Projects                                                    name
-> journal/
-  photos/
-  scripts/
- ╭──────────────────────────────────────────────────────────────╮
- │ 01 / 11   Move with arrow keys                               │
- │                                                              │
- │ ━━━━━─────────────────────────────────────────────────────── │
- │ ↑ ↓ move one row. → enters a folder. ← goes up a level.      │
- │ Vim keys work too.    h = ←    j = ↓    k = ↑    l = →       │
- │ Shift+↑ or Shift+↓ jumps 10 rows. PgUp and PgDn jump a page. │
- │ Try ↓ then ↑. Enter advances the guide.                      │
- │                                                              │
- │  Enter Next   ⇧Tab Back   ? Topics   Esc Exit                │
- ╰──────────────────────────────────────────────────────────────╯
-```
+| Arrow | Vim | Action |
+|:-----:|:---:|--------|
+| ↑ | `k` | Move up |
+| ↓ | `j` | Move down |
+| → | `l` | Enter folder |
+| ← | `h` | Parent folder |
 
-**Move around with the arrow keys.** Use ↑ ↓ to highlight a folder, → to enter it, and ← to return to its parent. If you prefer Vim keys, the first lesson shows their equivalents. The rest of the guide uses arrows for movement.
+The introduction covers movement, opening a folder, finding a name, and taking your shell to a destination. During practice, **Enter** advances, **Shift+Tab** goes back and **Esc** exits. When you finish, nav restores the folder and selection you started with.
 
-**Enter** or **Tab** advances a lesson. **Shift+Tab** goes back. Press **?** to choose a topic with **↑ ↓**, then **→** or **Enter** to open it. **←** or **Esc** closes the picker. During a lesson, **Esc** ends practice. Inside nav, press **!** to replay the guide and return to your original folder and selection.
+Press **?** during practice to explore optional topics, including long lists, previews, sorting, trees, commands, bookmarks, file actions and settings. Use **↑ ↓** to highlight a topic, **→** to open it or **←** to return.
 
-Practice reads your folders. It never changes the shell directory, edits files, saves settings or bookmarks, opens external apps, or touches the clipboard. The first regular launch offers the guide once. Dismissing that invitation leaves a small `~/.config/nav/guide-seen` marker with no folder names.
+Run `nav --guide` to revisit the introduction or try it before shell setup. Practice reads your folders without changing files, settings, bookmarks, apps, the clipboard or your shell directory. The one-time card records only that you’ve seen it in `~/.config/nav/guide-seen`.
 
 <details>
 <summary><b>Earlier version demo</b></summary>
@@ -108,7 +97,6 @@ Press **p** to try the preview for this session. At 72 columns and six rows it s
 | Key | Action |
 |-----|--------|
 | `:` | Search commands |
-| `!` | Start the interactive guide |
 | `p` | Toggle preview |
 | `m` + letter / `M` | Save current folder with a quick key / a name |
 | `'` + letter / `b` | Jump to a quick bookmark / browse bookmarks |

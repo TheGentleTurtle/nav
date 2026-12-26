@@ -22,7 +22,6 @@ type helpSection struct {
 func helpSections() []helpSection {
 	return []helpSection{
 		{"Commands & bookmarks", []helpEntry{
-			{"!", "Interactive guide in this folder"},
 			{":", "Find and run a command"},
 			{"p", "Toggle preview (72+ columns)"},
 			{"m + letter", "Save current folder"},

@@ -395,11 +395,11 @@ func (m model) View() string {
 			case m.searching:
 				line = "  Searching…"
 			case m.filter != "":
-				line = "  No matches · Esc clears"
+				line = "  No matches" + m.hint("", " · Esc clears", " · Esc clears")
 			case m.err != "":
 				line = "  r to retry"
 			default:
-				line = "  Empty directory · Space selects"
+				line = "  Empty directory" + m.hint("", " · Space selects", " · Space selects")
 			}
 			line = emptyStyle.Render(line)
 		}
@@ -410,7 +410,7 @@ func (m model) View() string {
 		m.width = fullWidth
 		m.composePanes(lines, vh, left, center)
 	}
-	hint := m.hint("", "/ find  : commands  ! guide  ? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  t tree  s sort  . hidden  , settings  ? help  q quit")
+	hint := m.hint("", "/ find  : commands  ? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  t tree  s sort  . hidden  , settings  ? help  q quit")
 	if m.filtering || m.filter != "" {
 		prompt := "/ " + display(m.filter)
 		if m.filtering {

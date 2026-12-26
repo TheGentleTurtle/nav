@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.4.1"
+const version = "1.4.2"
 
 func init() {
 	lipgloss.SetDefaultRenderer(lipgloss.NewRenderer(os.Stderr))
@@ -80,7 +80,6 @@ Action:
   c                    Copy path to clipboard
 
 View:
-  !                    Interactive guide
   :                    Search commands
   m + letter           Bookmark current folder
   M                    Save named bookmark

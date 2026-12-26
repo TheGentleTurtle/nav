@@ -12,54 +12,142 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestWelcomeAndReplay(t *testing.T) {
+func openGuide(t *testing.T, m *model) {
+	t.Helper()
+	next, _ := m.startGuide(moveLesson)
+	*m = next.(model)
+}
+
+func TestFirstRunAndDismissal(t *testing.T) {
 	m := fixture(t)
 	m.offerGuide = guideUnseen()
-	if !strings.Contains(m.View(), "Welcome to nav") {
+	if !strings.Contains(m.View(), "Tab Practice") {
 		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyDown)
+	if !m.offerGuide || m.cursor != 1 {
+		t.Fatal("first-run table blocked navigation")
 	}
 	special(&m, tea.KeyEsc)
 	if guideUnseen() || m.guide != nil || m.offerGuide {
 		t.Fatal("offer not dismissed")
 	}
-	press(&m, ":")
-	press(&m, "guide")
-	special(&m, tea.KeyEnter)
-	if m.guide == nil {
-		t.Fatal("missing palette action")
+	press(&m, "!")
+	special(&m, tea.KeyTab)
+	if m.guide != nil || strings.Contains(m.View(), "guide") {
+		t.Fatal("regular browsing has a guide shortcut")
 	}
-	press(&m, "?")
-	press(&m, "j")
+	for _, c := range commands {
+		if c.key == "!" || strings.Contains(c.label, "guide") {
+			t.Fatal("unexpected guide command", c)
+		}
+	}
+	press(&m, "/!")
+	if m.filter != "!" {
+		t.Fatal("lost punctuation in search")
+	}
+}
+
+func TestCustomGuideAliasStillLoads(t *testing.T) {
+	m := fixture(t)
+	check(t, replaceFile(dataPath("keys.json"), nil, []byte(`{"v":"p","x":"!"}`)))
+	keys, err := loadShortcuts()
+	check(t, err)
+	m.shortcuts = keys
+	press(&m, "x")
+	if m.guide == nil || m.guide.page != moveLesson || keys["v"] != "p" {
+		t.Fatal("existing user shortcuts were lost")
+	}
+}
+
+func TestFirstRunEnterStillSelects(t *testing.T) {
+	m := fixture(t)
+	m.offerGuide = guideUnseen()
+	target := m.target()
 	special(&m, tea.KeyEnter)
-	if m.guide.page != browseLesson || m.guide.menu {
-		t.Fatal("lesson picker")
+	if m.guide != nil || m.selected != target || guideUnseen() {
+		t.Fatal("selection intercepted", m.View())
+	}
+}
+
+func TestFirstRunQueuedPractice(t *testing.T) {
+	m := fixture(t)
+	m = initialModel()
+	m.offerGuide = guideUnseen()
+	cmd := m.Init()
+	special(&m, tea.KeyTab)
+	special(&m, tea.KeyEnter)
+	step(&m, cmd())
+	if m.guide == nil || m.guide.page != findLesson || m.selected != "" {
+		t.Fatal("queued Enter must advance practice, never select", m.View())
+	}
+}
+
+func TestFirstRunPractice(t *testing.T) {
+	m := fixture(t)
+	m.offerGuide = guideUnseen()
+	root := m.cwd
+	special(&m, tea.KeyTab)
+	if guideUnseen() || m.offerGuide || m.guide == nil || m.guide.page != browseLesson {
+		t.Fatal("table should lead directly into browsing")
 	}
 	special(&m, tea.KeyShiftTab)
 	if m.guide.page != moveLesson {
 		t.Fatal("previous lesson")
 	}
-	special(&m, tea.KeyEsc)
-	if m.guide != nil || m.selected != "" {
-		t.Fatal("guide did not return to list")
+	special(&m, tea.KeyEnter)
+	step(&m, special(&m, tea.KeyRight)())
+	if !strings.Contains(m.View(), "← to return") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyEnter)
+	press(&m, "/zzz")
+	if !strings.Contains(m.View(), "Backspace") || strings.Contains(m.View(), "Esc clears") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyCtrlU)
+	press(&m, "chi")
+	if !strings.Contains(m.View(), "↑ ↓ to pick") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyEnter)
+	if m.guide.page != finishLesson || !strings.Contains(m.View(), "4 / 4") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyEnter)
+	if m.guide != nil || m.cwd != root || m.selected != "" || m.offerGuide {
+		t.Fatal("practice did not end after the basics")
+	}
+}
+
+func TestMovementTable(t *testing.T) {
+	m := fixture(t)
+	for _, firstRun := range []bool{true, false} {
+		m.offerGuide = firstRun
+		if !firstRun {
+			openGuide(t, &m)
+		}
+		for _, size := range [][2]int{{36, 8}, {40, 12}, {80, 24}, {130, 40}} {
+			step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			v := strings.Join(strings.Fields(ansi.Strip(m.View())), " ")
+			for _, row := range []string{"Arrow Vim Action", "↑ k Move up", "↓ j Move down", "→ l Enter folder", "← h Parent folder"} {
+				if !strings.Contains(v, row) {
+					t.Fatalf("%v missing %q\n%s", size, row, v)
+				}
+			}
+			for _, unwanted := range []string{"Shift", "⇧", "PgUp", "PgDn", "Topics", "Welcome", "!"} {
+				if strings.Contains(v, unwanted) {
+					t.Fatalf("unexpected %q\n%s", unwanted, v)
+				}
+			}
+		}
 	}
 }
 
 func TestGuideMovementKeys(t *testing.T) {
 	m := fixture(t)
 	root := m.cwd
-	press(&m, "!")
-	screen := ansi.Strip(m.View())
-	for _, label := range []string{"arrow keys", "Vim", "h = ←", "j = ↓", "k = ↑", "l = →"} {
-		if !strings.Contains(screen, label) {
-			t.Fatalf("missing %q on first card\n%s", label, screen)
-		}
-	}
-	for _, size := range [][2]int{{36, 8}, {40, 12}, {80, 24}} {
-		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if v := ansi.Strip(m.View()); !strings.Contains(v, "Vim") || !strings.Contains(v, "arrow keys") {
-			t.Fatalf("%v lost key choices\n%s", size, v)
-		}
-	}
+	openGuide(t, &m)
 	for _, vim := range []bool{false, true} {
 		move := func(arrow tea.KeyType, letter string) tea.Cmd {
 			if vim {
@@ -96,7 +184,7 @@ func TestGuideTreeArrowsAndPicker(t *testing.T) {
 	for i := range 16 {
 		check(t, os.WriteFile(filepath.Join(m.target(), fmt.Sprintf("item%02d", i)), nil, 0600))
 	}
-	press(&m, "!")
+	openGuide(t, &m)
 	press(&m, "?")
 	special(&m, tea.KeyDown)
 	special(&m, tea.KeyLeft)
@@ -145,7 +233,7 @@ func TestGuideTreeArrowsAndPicker(t *testing.T) {
 func TestGuidePracticeIsReadOnly(t *testing.T) {
 	m := fixture(t)
 	cwd, config := m.cwd, m.config
-	press(&m, "!")
+	openGuide(t, &m)
 	next := func(page lesson) {
 		t.Helper()
 		special(&m, tea.KeyEnter)
@@ -172,6 +260,18 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	if m.filtering || m.cursor != 0 {
 		t.Fatal("cannot browse accepted matches")
 	}
+	next(finishLesson)
+	press(&m, "?")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyRight)
+	if m.guide.page != jumpLesson || !strings.Contains(m.View(), "Shift+↓") {
+		t.Fatal("missing long-list topic")
+	}
+	special(&m, tea.KeyShiftDown)
+	if m.cursor != 10%len(m.entries) {
+		t.Fatal("ten-row jump")
+	}
+	press(&m, "g")
 	next(previewLesson)
 	press(&m, "p")
 	special(&m, tea.KeyDown)
@@ -220,7 +320,6 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	special(&m, tea.KeySpace)
 	press(&m, "S")
 	press(&m, "y")
-	next(finishLesson)
 	special(&m, tea.KeyEnter)
 	if m.guide != nil || m.cwd != cwd || m.config != config || m.selected != "" || m.showHidden != config.ShowHidden || m.preview || m.mode != modeNormal {
 		t.Fatal("browser state leaked")
@@ -232,7 +331,7 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 
 func TestTourBounds(t *testing.T) {
 	m := fixture(t)
-	press(&m, "!")
+	openGuide(t, &m)
 	for i := range lessons {
 		next, _ := m.lessonAt(lesson(i))
 		m = next.(model)
@@ -256,7 +355,7 @@ func TestTourBounds(t *testing.T) {
 
 func TestGuideExitDropsLateWork(t *testing.T) {
 	m := fixture(t)
-	press(&m, "!")
+	openGuide(t, &m)
 	special(&m, tea.KeyEnter)
 	root := m.cwd
 	cmd := press(&m, "l")
