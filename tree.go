@@ -116,8 +116,9 @@ func (c *treeCache) build(ctx context.Context, opts treeOptions, notify func(str
 }
 
 func (m model) treeViewportHeight() int {
-	vh := m.height - 1
-	if m.height >= 4 {
+	height := m.practiceHeight()
+	vh := height - 1
+	if height >= 4 {
 		vh -= 2
 	}
 	if vh < 1 {
@@ -319,7 +320,7 @@ func (m model) renderTree() string {
 	hintText := m.hint(
 		fmt.Sprintf("%s  %d items", scrollInfo, m.treeCount),
 		fmt.Sprintf("%s  %d items  |  ←→ depth | m format | c copy | S save | esc back", scrollInfo, m.treeCount),
-		fmt.Sprintf("%s  %d items  |  ↑↓/jk scroll | g/G top/bottom | ←→ depth | f files | . hidden | i ignored | m format | c copy | S save | esc back", scrollInfo, m.treeCount),
+		fmt.Sprintf("%s  %d items  |  ↑↓ scroll | g/G top/bottom | ←→ depth | f files | . hidden | i ignored | m format | c copy | S save | esc back", scrollInfo, m.treeCount),
 	)
 	hint := dimStyle.Render(hintText)
 	if m.flash != "" {

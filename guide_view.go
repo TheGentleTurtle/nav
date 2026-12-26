@@ -17,6 +17,68 @@ var (
 	tourKey    = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("81")).Bold(true)
 )
 
+func (m model) guideWidth() int {
+	if m.width < 36 || m.height < 8 {
+		return 0
+	}
+	return min(60, m.width-6)
+}
+
+// Scroll the same number of rows that are visible above the lesson. The
+// browser's last row is a status bar, which the guide replaces with its card.
+func (m *model) practiceHeight() int {
+	if m.guide == nil {
+		return m.height
+	}
+	width := m.guideWidth()
+	if width == 0 {
+		return max(1, m.height-2)
+	}
+	cardHeight := len(m.lessonRows(m.guide, width)) + 4 // borders, title, controls
+	return m.height - cardHeight + 1
+}
+
+func padGuideRows(rows []string, height int) []string {
+	if height < len(rows)+14 {
+		return rows
+	}
+	return append(append([]string{""}, rows...), "")
+}
+
+func (m model) lessonRows(g *guideState, width int) []string {
+	item := lessons[g.page]
+	room := max(1, m.height-8)
+	prompt, style := item.exercise, tourTitle
+	if g.feedback != "" {
+		prompt = g.feedback
+	}
+	if m.err != "" {
+		prompt = display(m.err)
+	} else if g.practiced[g.page] {
+		prompt, style = "✓ "+prompt, tourDone
+	}
+	exercise := strings.Split(ansi.Wordwrap(prompt, width, ""), "\n")
+	description := strings.Split(ansi.Wordwrap(item.description, width, ""), "\n")
+	var rows []string
+	if 1+len(description)+len(exercise) <= room {
+		progress := width * (int(g.page) + 1) / len(lessons)
+		rows = append(rows, tourAccent.Render(strings.Repeat("━", progress))+tourSoft.Render(strings.Repeat("─", width-progress)))
+		for _, line := range description {
+			rows = append(rows, tourSoft.Render(line))
+		}
+	} else if g.page == moveLesson && g.feedback == "" && m.err == "" {
+		// Keep both control schemes visible on short screens.
+		if room >= 2 {
+			rows = append(rows, tourSoft.Render("↑↓ Move   ← Parent   → Enter"))
+		}
+		rows = append(rows, tourAccent.Render("Vim keys   h←   j↓   k↑   l→"))
+	}
+	for _, line := range exercise[:min(len(exercise), room-len(rows))] {
+		rows = append(rows, style.Render(line))
+	}
+	return padGuideRows(rows, m.height)
+}
+
 // Paint in terminal cells so the folder stays visible around the card, even
 // when a pane boundary falls inside a double-width filename.
 func (m model) guideView() string {
@@ -24,15 +86,25 @@ func (m model) guideView() string {
 	m.guide = nil
 	m.offerGuide = false
 	base := make([]string, m.height)
-	width := min(60, m.width-6)
-	if width < 30 || m.height < 8 {
-		copy(base, strings.Split(m.View(), "\n"))
+	width := m.guideWidth()
+	if width == 0 {
+		live := m
+		if g != nil && !g.menu {
+			live.height = max(1, m.height-2)
+			live.fixOffset()
+		}
+		copy(base, strings.Split(live.View(), "\n"))
 		prompt := "! Guide · Esc browse"
-		if g != nil {
+		if g != nil && g.menu {
+			prompt = "↑↓ Move  → Go  ← Back"
+		} else if g != nil {
 			prompt = fmt.Sprintf("%d/%d  Enter next · Esc exit", g.page+1, len(lessons))
 		}
 		if m.height > 2 && g != nil && !g.menu {
 			base[m.height-3] = clip(lessons[g.page].exercise, m.width)
+			if g.page == moveLesson {
+				base[m.height-3] = "Vim  h← j↓ k↑ l→"
+			}
 		}
 		if m.height > 1 && g != nil {
 			if g.menu {
@@ -54,7 +126,7 @@ func (m model) guideView() string {
 	if g == nil {
 		title = "Welcome to nav"
 		add(tourTitle, "Explore "+tail(display(filepath.Base(m.cwd)), width-9))
-		add(tourSoft, "Use your own folders to try search, previews, trees and bookmarks. Practice leaves your files and settings alone.")
+		add(tourSoft, "Use arrow keys or Vim keys to explore your own folders. Try search, previews, trees and bookmarks without changing your files or settings.")
 		footer = tourKey.Render(" ! Start tour ") + "   " + tourTitle.Render("Esc Browse now")
 	} else if g.menu {
 		title = "Choose a lesson"
@@ -72,50 +144,26 @@ func (m model) guideView() string {
 			}
 			body = append(body, style.Render(fmt.Sprintf("%s%02d  %s", mark, i+1, lessons[i].title)))
 		}
-		footer = tourTitle.Render("↑↓ Move  Enter Go  Esc Back")
+		footer = tourTitle.Render("↑↓ Move   → or Enter Open   ← or Esc Back")
+		if width < 41 {
+			footer = tourTitle.Render("↑↓ Move   → Open   ← Back")
+		}
 	} else {
 		item := lessons[g.page]
 		title = fmt.Sprintf("%02d / %02d   %s", g.page+1, len(lessons), item.title)
-		progress := width * (int(g.page) + 1) / len(lessons)
-		body = append(body, tourAccent.Render(strings.Repeat("━", progress))+tourSoft.Render(strings.Repeat("─", width-progress)))
-		descrEnd := len(body)
-		add(tourSoft, item.description)
-		promptStart := len(body)
-		prompt := item.exercise
-		if g.feedback != "" {
-			prompt = clip(g.feedback, width-2)
-		}
-		if m.err != "" {
-			prompt = clip(display(m.err), width)
-		}
-		if g.practiced[g.page] && m.err == "" {
-			add(tourDone, "✓ "+prompt)
-		} else {
-			add(tourTitle, prompt)
-		}
-		if len(body) > m.height-8 {
-			body = append(body[:descrEnd], body[promptStart:]...)
-		}
+		body = m.lessonRows(g, width)
 		next := " Next "
 		if g.page == finishLesson {
 			next = " Done "
 		}
 		footer = tourKey.Render(" Enter"+next) + "  " + tourSoft.Render("⇧Tab Back   ? Topics   Esc Exit")
-		if width < 44 {
-			footer = tourTitle.Render("Enter Next  ? Topics  Esc Exit")
+		if width < 45 {
+			footer = tourTitle.Render("Enter" + next + " ? Topics  Esc Exit")
 		}
 	}
-	// Keep the exercise and controls on short terminals.
-	room := m.height - 4
-	if g != nil && !g.menu {
-		room = max(1, room-4)
-	}
-	if len(body) > room {
-		body = body[len(body)-room:]
-	}
-	if m.height >= len(body)+14 && (g == nil || !g.menu) {
-		body = append([]string{""}, body...)
-		body = append(body, "")
+	if g == nil {
+		body = body[:min(len(body), m.height-4)]
+		body = padGuideRows(body, m.height)
 	}
 	border := tourAccent.Render
 	rule := strings.Repeat("─", width+2)

@@ -666,10 +666,14 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 		m.cursor = 0
 	case "G", "end":
 		m.cursor = max(0, n-1)
-	case "pgdown", "ctrl+d":
-		m.cursor = max(0, min(n-1, m.cursor+m.viewportHeight()))
-	case "pgup", "ctrl+u":
-		m.cursor = max(0, m.cursor-m.viewportHeight())
+	case "pgdown", "ctrl+d", "pgup", "ctrl+u":
+		page := m
+		page.height = m.practiceHeight()
+		delta := page.viewportHeight()
+		if key == "pgup" || key == "ctrl+u" {
+			delta = -delta
+		}
+		m.cursor = max(0, min(n-1, m.cursor+delta))
 	case "h", "left", "backspace":
 		target = filepath.Dir(m.cwd)
 		if target == m.cwd {

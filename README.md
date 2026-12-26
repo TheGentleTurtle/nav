@@ -14,20 +14,23 @@ Run `nav --guide` in a project you know. You can do this before setting up your 
   photos/
   scripts/
  ╭──────────────────────────────────────────────────────────────╮
- │ 06 / 11   Explore a tree                                     │
- │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────── │
- │ t opens the selected folder's tree. ← → change depth, f      │
- │ hides files, i skips ignored names, . shows hidden entries   │
- │ and m switches Markdown. Outside practice, c copies and S    │
- │ saves.                                                       │
- │ Press t, then →, f or m. Use j / k to scroll.                │
+ │ 01 / 11   Move with arrow keys                               │
+ │                                                              │
+ │ ━━━━━─────────────────────────────────────────────────────── │
+ │ ↑ ↓ move one row. → enters a folder. ← goes up a level.      │
+ │ Vim keys work too.    h = ←    j = ↓    k = ↑    l = →       │
+ │ Shift+↑ or Shift+↓ jumps 10 rows. PgUp and PgDn jump a page. │
+ │ Try ↓ then ↑. Enter advances the guide.                      │
+ │                                                              │
  │  Enter Next   ⇧Tab Back   ? Topics   Esc Exit                │
  ╰──────────────────────────────────────────────────────────────╯
 ```
 
-**Enter** or **Tab** advances. **Shift+Tab** goes back. **?** opens the lesson picker. **Esc** closes the picker or ends practice. Inside nav, press **!** to replay the guide and return to your original folder and selection.
+**Move around with the arrow keys.** Use ↑ ↓ to highlight a folder, → to enter it, and ← to return to its parent. If you prefer Vim keys, the first lesson shows their equivalents. The rest of the guide uses arrows for movement.
 
-Practice reads your folders. It never changes the shell directory, edits files, saves settings or bookmarks, opens external apps, or touches the clipboard. The first regular launch of this version offers the guide once. Dismissing that invitation leaves a small `~/.config/nav/guide-seen` marker with no folder names.
+**Enter** or **Tab** advances a lesson. **Shift+Tab** goes back. Press **?** to choose a topic with **↑ ↓**, then **→** or **Enter** to open it. **←** or **Esc** closes the picker. During a lesson, **Esc** ends practice. Inside nav, press **!** to replay the guide and return to your original folder and selection.
+
+Practice reads your folders. It never changes the shell directory, edits files, saves settings or bookmarks, opens external apps, or touches the clipboard. The first regular launch offers the guide once. Dismissing that invitation leaves a small `~/.config/nav/guide-seen` marker with no folder names.
 
 <details>
 <summary><b>Earlier version demo</b></summary>
@@ -84,19 +87,19 @@ nav --uninstall # remove wrapper and uninstall Homebrew formula
 
 ## Try a bookmark
 
-1. Browse **into** a folder such as `~/Documents/Projects`. The header shows the folder you are about to save.
+1. Use `↑` `↓` to highlight a folder and `→` to browse **into** it. Try `~/Documents/Projects`. The header shows the folder you are about to save.
 2. Press `M`, type `project`, and press Enter. Press `q` to quit.
 3. Run `nav project` from anywhere. The updated shell function takes you directly to that exact folder. If you have an older function, run `nav --setup` and restart the shell first.
 
 For a quick bookmark, press `m` and then `p`. Jump with `'p` inside nav or `nav p` in your shell. Both forms use the same list. Names are case-sensitive, start with an ASCII letter or digit, and allow letters, digits, dots, underscores and hyphens up to 64 characters.
 
-Press `b` to search bookmarks by name or path. Enter browses the folder. Ctrl+D removes the bookmark after confirmation and leaves the folder alone. To replace an existing name, save it again. Compare both paths in the bottom prompt and press `y` to replace or `n` or Esc to cancel.
+Press `b` to search bookmarks by name or path. Use `↑` `↓` to choose a match. Enter browses the folder. Ctrl+D removes the bookmark after confirmation and leaves the folder alone. To replace an existing name, save it again. Compare both paths in the bottom prompt and press `y` to replace or `n` or Esc to cancel.
 
 Only explicitly saved bookmarks persist, in `~/.config/nav/bookmarks.json`. Paths are encoded to preserve arbitrary filename bytes. No visit log or automatic ranking is stored.
 
 ## Commands and preview
 
-Press `:` (or `Ctrl+K`), type a few letters like `copy`, then use the arrows and Enter. Esc returns to the previous view. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
+Press `:` (or `Ctrl+K`), type a few letters like `copy`, then use `↑` `↓` and Enter. Esc returns to the previous view. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
 
 Press **p** to try the preview for this session. At 72 columns and six rows it shows folder contents or the first 16 KiB of text beside the list. At 118 columns it also shows the parent. Shrinking the window hides panes automatically. The preview skips binary content and shows symlink destinations as text. Large directory previews sample the first 1,000 entries and show up to 200 names. Press **p** again to turn it off.
 
@@ -109,11 +112,11 @@ Press **p** to try the preview for this session. At 72 columns and six rows it s
 | `p` | Toggle preview |
 | `m` + letter / `M` | Save current folder with a quick key / a name |
 | `'` + letter / `b` | Jump to a quick bookmark / browse bookmarks |
-| `hjkl` / `↑↓←→` | Navigate (cursor wraps) |
-| `l` / `→` | Enter folder |
-| `h` / `←` | Go back |
+| `↑` / `↓` or `k` / `j` | Up / down one row (cursor wraps) |
+| `→` or `l` | Enter folder |
+| `←` or `h` | Go to parent |
 | `g` / `G` or `End` | First / last entry |
-| `J` / `K` | Down / up ten entries |
+| `Shift+↑` / `Shift+↓` or `K` / `J` | Up / down ten entries |
 | `PgDn` / `PgUp` | Down / up one screen |
 | `r` | Reload and keep the selection by name |
 | `Ctrl+C` | Quit from any screen |
@@ -148,7 +151,7 @@ nav sorts each folder once and reads a few siblings in parallel. It reuses listi
 
 | Key | Action |
 |-----|--------|
-| `j` / `k` or `↑↓` | Scroll one line |
+| `↑` / `↓` or `k` / `j` | Scroll one line |
 | `g` / `G` | Top / bottom |
 | `←` / `→` | Decrease/increase depth (0 → ∞ → 0) |
 | `f` | Toggle files vs folders only |
@@ -160,7 +163,7 @@ nav sorts each folder once and reads a few siblings in parallel. It reuses listi
 | `r` | Drop cached views and reread the tree |
 | `esc` / `q` | Back to file list |
 
-Depth 0 lists immediate children. Left from 0 selects unlimited depth. Use `PgUp` and `PgDn` to page, and `r` to rebuild. Changing options cancels the previous build. Tree walks skip symlink targets and mark unreadable folders. Safety limits are 100,000 entries, approximately 16 MiB of output, and a maximum traversal depth of 256. Truncation is marked in exports. Save requires a new filename and refuses to overwrite files.
+Depth 0 lists immediate children. Pressing `←` at 0 selects unlimited depth. Use `PgUp` and `PgDn` to page, and `r` to rebuild. Changing options cancels the previous build. Tree walks skip symlink targets and mark unreadable folders. Safety limits are 100,000 entries, approximately 16 MiB of output, and a maximum traversal depth of 256. Truncation is marked in exports. Save requires a new filename and refuses to overwrite files.
 
 ## Settings
 

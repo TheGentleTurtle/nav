@@ -166,7 +166,7 @@ func (m setupFlowModel) viewWrapper() string {
 		}
 		b.WriteString(fmt.Sprintf("%s%-12s %s\n", cursor, opt.label, opt.desc))
 	}
-	b.WriteString("\n  jk/↑↓ | enter select | q quit\n")
+	b.WriteString("\n  ↑↓ move | enter select | q quit\n")
 	return b.String()
 }
 
@@ -220,7 +220,7 @@ func (m setupFlowModel) viewNerdFont() string {
 		}
 		b.WriteString(fmt.Sprintf("%s%-16s %s\n", cursor, opt.label, opt.desc))
 	}
-	b.WriteString("\n  jk/↑↓ | y/n | enter select | esc cancel\n")
+	b.WriteString("\n  ↑↓ move | y/n | enter select | esc cancel\n")
 	return b.String()
 }
 

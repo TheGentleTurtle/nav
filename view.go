@@ -410,7 +410,7 @@ func (m model) View() string {
 		m.width = fullWidth
 		m.composePanes(lines, vh, left, center)
 	}
-	hint := m.hint("", "/ find  : commands  ! guide  ? help  q quit", "hjkl move  ↵ select  / find  : commands  t tree  s sort  . hidden  , settings  ? help  q quit")
+	hint := m.hint("", "/ find  : commands  ! guide  ? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  t tree  s sort  . hidden  , settings  ? help  q quit")
 	if m.filtering || m.filter != "" {
 		prompt := "/ " + display(m.filter)
 		if m.filtering {

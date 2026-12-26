@@ -282,6 +282,32 @@ func (m model) jumpMark(name string) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// Keep the command IDs stable for keys.json while showing arrow shortcuts.
+func commandHint(key string) string {
+	switch key {
+	case "h", "left":
+		return "←"
+	case "j":
+		return "↓"
+	case "k":
+		return "↑"
+	case "l", "right":
+		return "→"
+	case "J":
+		return "Shift+↓"
+	case "K":
+		return "Shift+↑"
+	case " ":
+		return "space"
+	case "pgup", "pgdown", "enter", "esc":
+		return key
+	}
+	if len(key) == 1 {
+		return key
+	}
+	return ""
+}
+
 func (m model) panelView() string {
 	p := m.panel
 	w := m.width
@@ -322,12 +348,7 @@ func (m model) panelView() string {
 			item := items[i]
 			right := ""
 			if p.kind == palette {
-				right = item.key
-				if right == " " {
-					right = "space"
-				} else if len(right) > 1 && right != "pgup" && right != "pgdown" && right != "enter" && right != "esc" && right != "left" && right != "right" {
-					right = ""
-				}
+				right = commandHint(item.key)
 			}
 			label := columns(item.label, dimStyle.Render(right), w-2)
 			if p.cursor == i {

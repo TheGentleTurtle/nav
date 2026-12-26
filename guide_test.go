@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,104 @@ func TestWelcomeAndReplay(t *testing.T) {
 	}
 }
 
+func TestGuideMovementKeys(t *testing.T) {
+	m := fixture(t)
+	root := m.cwd
+	press(&m, "!")
+	screen := ansi.Strip(m.View())
+	for _, label := range []string{"arrow keys", "Vim", "h = ←", "j = ↓", "k = ↑", "l = →"} {
+		if !strings.Contains(screen, label) {
+			t.Fatalf("missing %q on first card\n%s", label, screen)
+		}
+	}
+	for _, size := range [][2]int{{36, 8}, {40, 12}, {80, 24}} {
+		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "Vim") || !strings.Contains(v, "arrow keys") {
+			t.Fatalf("%v lost key choices\n%s", size, v)
+		}
+	}
+	for _, vim := range []bool{false, true} {
+		move := func(arrow tea.KeyType, letter string) tea.Cmd {
+			if vim {
+				return press(&m, letter)
+			}
+			return special(&m, arrow)
+		}
+		move(tea.KeyDown, "j")
+		if m.cursor != 1 {
+			t.Fatal("down")
+		}
+		move(tea.KeyUp, "k")
+		step(&m, move(tea.KeyRight, "l")())
+		if m.cwd != filepath.Join(root, "alpha") || m.guide.page != moveLesson {
+			t.Fatal("enter folder", m.View())
+		}
+		step(&m, move(tea.KeyLeft, "h")())
+		if m.cwd != root || m.cursor != 0 || m.selected != "" {
+			t.Fatal("return to parent", m.View())
+		}
+	}
+	press(&m, "G")
+	if special(&m, tea.KeyRight) != nil || !strings.Contains(m.guide.feedback, "←") {
+		t.Fatal("expected a safe arrow hint for a file", m.View())
+	}
+	special(&m, tea.KeyEsc)
+	if m.cwd != root || m.cursor != 0 || m.selected != "" {
+		t.Fatal("practice changed the original selection")
+	}
+}
+
+func TestGuideTreeArrowsAndPicker(t *testing.T) {
+	m := fixture(t)
+	for i := range 16 {
+		check(t, os.WriteFile(filepath.Join(m.target(), fmt.Sprintf("item%02d", i)), nil, 0600))
+	}
+	press(&m, "!")
+	press(&m, "?")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyLeft)
+	if m.guide.menu || m.guide.page != moveLesson {
+		t.Fatal("left should dismiss the picker without jumping")
+	}
+	press(&m, "?")
+	for range treeLesson {
+		special(&m, tea.KeyDown)
+	}
+	special(&m, tea.KeyRight)
+	if m.guide.menu || m.guide.page != treeLesson {
+		t.Fatal("right should open the selected topic")
+	}
+	special(&m, tea.KeyDown)
+	if m.cursor != 1 {
+		t.Fatal("cannot choose a tree root")
+	}
+	special(&m, tea.KeyUp)
+	finishTree(t, &m, press(&m, "t"))
+	finishTree(t, &m, special(&m, tea.KeyRight))
+	if m.tree.depth != 1 {
+		t.Fatal("right did not add a level")
+	}
+	finishTree(t, &m, special(&m, tea.KeyLeft))
+	if m.tree.depth != 0 || strings.Contains(m.View(), "item15") {
+		t.Fatal("expected last item below the visible tree", m.View())
+	}
+	// This tree fits the whole terminal but not the space above the card.
+	for range m.treeLines {
+		special(&m, tea.KeyDown)
+	}
+	if !strings.Contains(m.View(), "item15") {
+		t.Fatal("last tree item unreachable", m.View())
+	}
+	special(&m, tea.KeyUp)
+	if strings.Contains(m.View(), "item15") {
+		t.Fatal("up did not scroll back")
+	}
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 45})
+	if m.treeScroll != 0 || !strings.Contains(m.View(), "item15") {
+		t.Fatal("tree did not adjust to resize", m.View())
+	}
+}
+
 func TestGuidePracticeIsReadOnly(t *testing.T) {
 	m := fixture(t)
 	cwd, config := m.cwd, m.config
@@ -54,21 +153,29 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 			t.Fatalf("expected lesson %d", page)
 		}
 	}
-	press(&m, "j")
-	press(&m, "g")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyUp)
 	next(browseLesson)
-	step(&m, press(&m, "l")())
+	step(&m, special(&m, tea.KeyRight)())
 	if m.cwd != filepath.Join(cwd, "alpha") {
 		t.Fatal("did not use live folder")
 	}
+	step(&m, special(&m, tea.KeyLeft)())
 	next(findLesson)
-	press(&m, "/chi")
-	if m.filter != "chi" || len(m.entries) != 1 {
+	press(&m, "/a")
+	special(&m, tea.KeyDown)
+	if m.filter != "a" || m.cursor != 1 {
 		t.Fatal(m.View())
+	}
+	press(&m, "/")
+	special(&m, tea.KeyUp)
+	if m.filtering || m.cursor != 0 {
+		t.Fatal("cannot browse accepted matches")
 	}
 	next(previewLesson)
 	press(&m, "p")
-	if !m.preview {
+	special(&m, tea.KeyDown)
+	if !m.preview || m.cursor != 1 {
 		t.Fatal("no preview")
 	}
 	next(sortLesson)
@@ -80,7 +187,8 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	}
 	next(commandsLesson)
 	press(&m, ":copy")
-	if m.panel.input != "copy" {
+	special(&m, tea.KeyDown)
+	if m.panel.input != "copy" || m.panel.cursor != 1 {
 		t.Fatal(m.panel)
 	}
 	next(marksLesson)
@@ -100,10 +208,16 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	}
 	next(settingsLesson)
 	press(&m, ",")
-	special(&m, tea.KeySpace)
-	if !m.settingsChanged() {
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyRight)
+	if m.settingsCursor != 1 || !m.settingsChanged() {
 		t.Fatal("no settings practice")
 	}
+	special(&m, tea.KeyLeft)
+	if m.settingsChanged() {
+		t.Fatal("cannot reverse the change")
+	}
+	special(&m, tea.KeySpace)
 	press(&m, "S")
 	press(&m, "y")
 	next(finishLesson)

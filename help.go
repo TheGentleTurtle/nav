@@ -31,10 +31,12 @@ func helpSections() []helpSection {
 			{"b", "Browse bookmarks · Ctrl+D removes"},
 		}},
 		{"Navigation", []helpEntry{
-			{"hjkl / ↑↓", "Move (l or → enters folder, h or ← goes back)"},
+			{"↑ ↓", "Move up or down one row (wraps)"},
+			{"→ / ←", "Enter folder / go to parent"},
+			{"Vim keys", "h = ←   j = ↓   k = ↑   l = →"},
 			{"g / G", "Top / bottom"},
 			{"PgUp/PgDn", "Move one page"},
-			{"J / K", "Move ten rows"},
+			{"Shift+↑/↓", "Move ten rows (K up, J down)"},
 			{"r", "Refresh directory"},
 			{"Ctrl+C", "Quit from any screen"},
 			{"~", "Jump to home directory"},
@@ -58,7 +60,7 @@ func helpSections() []helpSection {
 			{"q", "Quit"},
 		}},
 		{"Tree mode", []helpEntry{
-			{"j/k or ↑↓", "Scroll one line"},
+			{"↑↓ or k/j", "Scroll one line"},
 			{"g / G", "Top / bottom"},
 			{"←→", "Decrease/increase depth (0 → ∞ → 0)"},
 			{"f", "Toggle files vs folders only"},
@@ -79,7 +81,7 @@ func helpSections() []helpSection {
 			{"esc", "Clear filter"},
 		}},
 		{"Settings mode", []helpEntry{
-			{"j/k or ↑↓", "Move cursor"},
+			{"↑↓ or k/j", "Move cursor"},
 			{"space / enter", "Toggle bool / cycle enum"},
 			{"←→", "Cycle enum value"},
 			{"S", "Save and exit"},
@@ -176,7 +178,7 @@ func (m model) renderHelp() string {
 	hint := m.hint(
 		"  esc back"+scrollCount,
 		"  ↑↓ scroll | esc back"+scrollCount,
-		"  ↑↓/jk scroll | g top | G bottom | esc/q/? back"+scrollCount,
+		"  ↑↓ scroll | g top | G bottom | esc/q/? back"+scrollCount,
 	)
 	b.WriteString(dimStyle.Render(hint))
 	return b.String()

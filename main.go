@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.4.0"
+const version = "1.4.1"
 
 func init() {
 	lipgloss.SetDefaultRenderer(lipgloss.NewRenderer(os.Stderr))
@@ -61,12 +61,12 @@ Usage:
   nav -u, --uninstall  Remove shell wrapper and uninstall nav
 
 Navigation:
-  hjkl / ↑↓←→         Navigate (cursor wraps)
-  l / →                Enter folder
-  h / ←                Go back
+  ↑ ↓                  Move up or down one row (cursor wraps)
+  → / ←                Enter folder / go to parent
+  Vim keys             h = ←   j = ↓   k = ↑   l = →
   g / G                Top / bottom
   PgUp / PgDn          Move one page
-  J / K                Move ten rows
+  Shift+↑ / Shift+↓    Move ten rows (K up, J down)
   r                    Refresh
   Ctrl+C               Quit from any mode
   ~                    Jump to home directory
@@ -97,9 +97,9 @@ System:
   q                    Quit
 
 Tree mode:
-  j/k or up/down       Scroll one line
+  ↑ ↓ or k / j         Scroll one line
   g / G                Top / bottom
-  left/right           Decrease/increase depth (0 -> infinite -> 0)
+  ← / →                Decrease/increase depth (0 → ∞ → 0)
   f                    Toggle files vs folders only
   .                    Toggle hidden files
   i                    Toggle skip ignored (node_modules, .git, etc.)
@@ -119,8 +119,8 @@ Settings:
 
 Search mode:
   type                 Fuzzy filter files by name
-  up/down              Move cursor in results
-  right / left         Enter folder / go back
+  ↑ ↓                  Move cursor in results
+  → / ←                Enter folder / go to parent
   / or Tab             Accept results and browse them
   enter                cd into folder (or open file with smart Enter)
   esc                  Clear filter
