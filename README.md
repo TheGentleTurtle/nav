@@ -1,13 +1,38 @@
 # nav
 
-A tiny terminal file navigator. Browse folders with vim keys, press enter, and your shell `cd`s into it.
+Browse folders with the keyboard and press Enter to take your shell there. Press `:` to find a command, `t` for a tree, or `!` for a hands-on tour.
 
 **Website:** [getnav.dev](https://getnav.dev)
 
-![nav](assets/preview.png)
+## Try it in your own folders
+
+Run `nav --guide` in a project you know. You can do this before setting up your shell. The guide opens over the real directory listing and gives you 11 short exercises. Try a fuzzy search, browse inside a folder, explore a tree, or see what a bookmark would do.
+
+```text
+~/Projects                                                    name
+> journal/
+  photos/
+  scripts/
+ ╭──────────────────────────────────────────────────────────────╮
+ │ 06 / 11   Explore a tree                                     │
+ │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────── │
+ │ t opens the selected folder's tree. ← → change depth, f      │
+ │ hides files, i skips ignored names, . shows hidden entries   │
+ │ and m switches Markdown. Outside practice, c copies and S    │
+ │ saves.                                                       │
+ │ Press t, then →, f or m. Use j / k to scroll.                │
+ │  Enter Next   ⇧Tab Back   ? Topics   Esc Exit                │
+ ╰──────────────────────────────────────────────────────────────╯
+```
+
+**Enter** or **Tab** advances. **Shift+Tab** goes back. **?** opens the lesson picker. **Esc** closes the picker or ends practice. Inside nav, press **!** to replay the guide and return to your original folder and selection.
+
+Practice reads your folders. It never changes the shell directory, edits files, saves settings or bookmarks, opens external apps, or touches the clipboard. The first regular launch of this version offers the guide once. Dismissing that invitation leaves a small `~/.config/nav/guide-seen` marker with no folder names.
 
 <details>
-<summary><b>Watch the demo</b></summary>
+<summary><b>Earlier version demo</b></summary>
+
+![nav](assets/preview.png)
 
 https://github.com/user-attachments/assets/e00f8d1d-b705-4cf3-bd14-0a6695a810fc
 
@@ -19,6 +44,8 @@ https://github.com/user-attachments/assets/e00f8d1d-b705-4cf3-bd14-0a6695a810fc
 
 ```sh
 brew install TheGentleTurtle/tap/nav
+# Already installed?
+brew upgrade TheGentleTurtle/tap/nav
 ```
 
 ### Go
@@ -37,71 +64,59 @@ go build -o nav .
 
 ## Shell setup
 
-The first time you run `nav`, it will set up a small shell wrapper automatically. This wrapper is what lets `nav` change your working directory — without it, `nav` can only display paths.
+Run `nav --setup` and choose Automatic or Manual. A bare first launch also starts setup. Automatic setup targets `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/functions/nav.fish` according to `$SHELL`. Finish the font question to apply your choices. Cancelling earlier leaves the files alone. Restart the shell to load the function.
 
-You can also run setup manually:
+**Upgrading an older wrapper?** Run `nav --setup` again. The updated functions preserve spaces, shell punctuation, and embedded or trailing newlines. Automatic setup recognizes the original and current managed blocks. It refuses ambiguous markers, customized blocks, symlinked destination files, and unrelated Fish function files. For custom startup files, use Manual or copy the matching function from `nav --help`.
 
-```sh
-nav --setup
-```
-
-The wrapper it adds to your `~/.zshrc` or `~/.bashrc`:
-
-```sh
-# --- nav - terminal directory navigator ---
-nav() {
-  if [ $# -gt 0 ]; then
-    command nav "$@"
-    return
-  fi
-  local dir
-  dir="$(NAV_WRAPPED=1 command nav)"
-  if [ -n "$dir" ] && [ -d "$dir" ]; then
-    cd "$dir"
-  fi
-}
-# --- end nav ---
-```
-
-Then restart your shell or run `source ~/.zshrc`.
-
-For **fish**, the setup writes a function to `~/.config/fish/functions/nav.fish`:
-
-```fish
-# --- nav - terminal directory navigator ---
-function nav
-    if test (count $argv) -gt 0
-        command nav $argv
-        return
-    end
-    set -l dir (env NAV_WRAPPED=1 nav)
-    if test -n "$dir"; and test -d "$dir"
-        cd "$dir"
-    end
-end
-# --- end nav ---
-```
-
-Fish auto-loads functions from that directory; no `source` step needed.
+The UI, help, setup, and diagnostics go to stderr. Only a selected directory goes to stdout. Existing wrappers using `NAV_WRAPPED=1` get newline-terminated output. The updated functions also set `NAV_OUTPUT=raw` to receive exactly the path bytes. Legacy integrations that could silently lose a newline get an upgrade diagnostic instead. Quit and failed selections produce no path. The wrapper checks success and directory existence before changing directories.
 
 ## Commands
 
 ```sh
 nav             # open navigator — pick a folder and cd into it
+nav project     # jump to the bookmark named project
 nav --setup     # install/show shell wrapper setup
+nav --guide     # practice with the current folder
 nav --help      # show help and keybindings
 nav --version   # print version
 nav --uninstall # remove wrapper and uninstall Homebrew formula
 ```
 
+## Try a bookmark
+
+1. Browse **into** a folder such as `~/Documents/Projects`. The header shows the folder you are about to save.
+2. Press `M`, type `project`, and press Enter. Press `q` to quit.
+3. Run `nav project` from anywhere. The updated shell function takes you directly to that exact folder. If you have an older function, run `nav --setup` and restart the shell first.
+
+For a quick bookmark, press `m` and then `p`. Jump with `'p` inside nav or `nav p` in your shell. Both forms use the same list. Names are case-sensitive, start with an ASCII letter or digit, and allow letters, digits, dots, underscores and hyphens up to 64 characters.
+
+Press `b` to search bookmarks by name or path. Enter browses the folder. Ctrl+D removes the bookmark after confirmation and leaves the folder alone. To replace an existing name, save it again. Compare both paths in the bottom prompt and press `y` to replace or `n` or Esc to cancel.
+
+Only explicitly saved bookmarks persist, in `~/.config/nav/bookmarks.json`. Paths are encoded to preserve arbitrary filename bytes. No visit log or automatic ranking is stored.
+
+## Commands and preview
+
+Press `:` (or `Ctrl+K`), type a few letters like `copy`, then use the arrows and Enter. Esc returns to the previous view. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
+
+Press **p** to try the preview for this session. At 72 columns and six rows it shows folder contents or the first 16 KiB of text beside the list. At 118 columns it also shows the parent. Shrinking the window hides panes automatically. The preview skips binary content and shows symlink destinations as text. Large directory previews sample the first 1,000 entries and show up to 200 names. Press **p** again to turn it off.
+
 ## Keys
 
 | Key | Action |
 |-----|--------|
+| `:` | Search commands |
+| `!` | Start the interactive guide |
+| `p` | Toggle preview |
+| `m` + letter / `M` | Save current folder with a quick key / a name |
+| `'` + letter / `b` | Jump to a quick bookmark / browse bookmarks |
 | `hjkl` / `↑↓←→` | Navigate (cursor wraps) |
 | `l` / `→` | Enter folder |
 | `h` / `←` | Go back |
-| `g` | Jump to top |
+| `g` / `G` or `End` | First / last entry |
+| `J` / `K` | Down / up ten entries |
+| `PgDn` / `PgUp` | Down / up one screen |
+| `r` | Reload and keep the selection by name |
+| `Ctrl+C` | Quit from any screen |
 | `Enter` | **cd** — folder = into it; file = current dir |
 | `Space` | cd into current directory (ignore cursor) |
 | `o` | Open selected item in the default app |
@@ -112,14 +127,24 @@ nav --uninstall # remove wrapper and uninstall Homebrew formula
 | `[.]` | Toggle hidden files |
 | `s` | Cycle sort: name → modified → size |
 | `/` | Fuzzy search |
-| `Esc` | Clear search |
+| `/` or `Tab` during search | Keep the matches and resume normal navigation |
+| `Backspace` / `Ctrl+U` during search | Delete one character / clear the query |
+| `Esc` | Clear search and restore the starting selection, or cancel a pending directory load |
 | `,` | Open settings |
 | `?` | Open help |
 | `q` | Quit without changing directory |
 
+Search accepts Unicode and pasted text. Use arrows to navigate while typing. Enter with no matches keeps the search open. Sorting, toggling hidden files, and refreshing preserve an accepted query. Directory symlinks can be entered with the right arrow. The list displays control characters and invalid bytes as escapes while keeping the original path for actions.
+
+Directory scans and large searches run in the background. A failed load keeps the last directory visible. Press `r` to retry. Selected-folder counts stop at 1,000 and show `1000+` for larger folders. Open, Finder, clipboard, and the save dialog use macOS tools.
+
+The browser checks the current directory for changes every two seconds. A session cache holds up to eight name-sorted directories and 20,000 entries combined. The preview can warm this cache for parent and child folders. Press `r` for a fresh read, especially after file contents or sizes change.
+
 ## Tree
 
-Press `t` on a folder to view its file tree. Inside tree view:
+Press `t` on a folder to explore it. On a file, `t` shows the current folder. The first rows appear as the tree builds. You can scroll, change options or leave while work continues. Copy and save wait for the complete result.
+
+nav sorts each folder once and reads a few siblings in parallel. It reuses listings across changes to depth, visibility and format. Up to four recent views fit in an 8 MiB history. **Press `r` to pick up filesystem changes** or close and reopen the tree. The cache lives only while the tree is open.
 
 | Key | Action |
 |-----|--------|
@@ -132,13 +157,16 @@ Press `t` on a folder to view its file tree. Inside tree view:
 | `m` | Toggle format: ASCII ↔ Markdown |
 | `c` | Copy tree to clipboard |
 | `S` | Save tree to file (.txt or .md) |
+| `r` | Drop cached views and reread the tree |
 | `esc` / `q` | Back to file list |
 
-Trees show up to 100,000 items.
+Depth 0 lists immediate children. Left from 0 selects unlimited depth. Use `PgUp` and `PgDn` to page, and `r` to rebuild. Changing options cancels the previous build. Tree walks skip symlink targets and mark unreadable folders. Safety limits are 100,000 entries, approximately 16 MiB of output, and a maximum traversal depth of 256. Truncation is marked in exports. Save requires a new filename and refuses to overwrite files.
 
 ## Settings
 
-Press `,` inside nav to open a settings panel. Settings persist to `~/.config/nav/config.json`.
+Press `,` to open settings. Use Space to toggle or cycle, `S` to save, or Esc to cancel. Confirm the prompt with `y`. Settings live in `~/.config/nav/config.json`. Invalid JSON falls back to defaults and must be repaired before saving. Unknown fields survive a save.
+
+To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{"v":"p","a":"b","x":"filename"}`. This binds `v` to preview, `a` to bookmarks and `x` to copying the filename. Use unused single characters and browser command keys, or `filename`, `relative` and `quoted` for alternate copy actions. Restart nav to reload. Built-in shortcuts and text entry stay intact.
 
 **Display**
 - Show hidden files (default)
@@ -166,7 +194,13 @@ nav uses [Nerd Font](https://www.nerdfonts.com/) glyphs for file icons and the c
 1. **Install a Nerd Font**: e.g. `brew install --cask font-jetbrains-mono-nerd-font`, then set it as your terminal's font in preferences.
 2. **Turn icons off** in nav's settings (`,` → Display → Nerd Font icons). nav still works perfectly — just no icons or rounded cursor ends.
 
-nav auto-detects Apple Terminal (which usually doesn't have one) and defaults icons OFF. iTerm, WezTerm, Kitty, Alacritty default ON.
+Icons default to off for Apple Terminal, the Linux console and dumb terminals. iTerm, WezTerm, Kitty, Alacritty default ON.
+
+## Development
+
+Use Go 1.24 or newer. Run `go test ./...`, `go test -race ./...`, `go vet ./...`, and `gofmt -l .`. Run `go test -run '^$' -bench . -benchmem` for temporary 10,000-file load, filter, and selected-folder render fixtures plus 20,200-entry tree builds, option changes and 100,000-row scrolling. Shell tests use isolated homes and skip unavailable shells.
+
+For a manual terminal check, build into a private directory and point HOME at a disposable fixture. Try a narrow window, Unicode search, rapid tree option changes, settings confirmation, and quit. Check that the captured stdout is empty on quit and contains only the expected path on selection.
 
 ## License
 
