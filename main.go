@@ -3,14 +3,13 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.0"
+const version = "1.5.1"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -56,13 +55,15 @@ const helpText = `nav v` + version + ` — terminal directory navigator
 https://getnav.dev   |   https://github.com/TheGentleTurtle/nav
 
 Usage:
-  nav                Open the file navigator
-  nav NAME           Jump to an exact saved bookmark with the updated shell function
-  nav --guide        Explore practice folders and try nav in your own directory
-  nav -h, --help     Show this help
-  nav -v, --version  Print version
-  nav -s, --setup    Run the shell wrapper setup
-  nav -u, --uninstall  Remove shell wrapper and uninstall nav
+  nav                        Open the file navigator
+  nav NAME                   Jump to an exact saved bookmark
+  nav --guide                Practice navigating folders
+  nav -h, --help             Show this help
+  nav -v, --version          Print version
+  nav -s, --setup            Connect your shell, choose icons and try the guide
+  nav --uninstall --dry-run  Preview shell changes without editing files
+  nav -u, --uninstall        Remove exact nav wrappers and uninstall via Homebrew
+                             Keep settings and bookmarks
 
 Navigation:
   ↑ ↓                  Move up or down one row (cursor wraps)
@@ -145,6 +146,10 @@ Shell wrapper:
 func main() {
 	initStyles()
 
+	if len(os.Args) == 3 && (os.Args[1] == "--uninstall" || os.Args[1] == "-u") && os.Args[2] == "--dry-run" {
+		runUninstall(true)
+		return
+	}
 	if len(os.Args) > 2 {
 		fmt.Fprintln(os.Stderr, "Expected one bookmark name or flag")
 		os.Exit(1)
@@ -152,7 +157,7 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "--guide":
-			runBrowser(true)
+			runBrowser(standaloneGuide())
 			return
 		case "--help", "-h":
 			fmt.Fprint(os.Stderr, helpText)
@@ -164,21 +169,8 @@ func main() {
 			runSetup()
 			os.Exit(0)
 		case "--uninstall", "-u":
-			fmt.Fprintln(os.Stderr, "  Uninstalling nav...")
-			if err := removeWrapper(); err != nil {
-				fmt.Fprintln(os.Stderr, display(err.Error()))
-				os.Exit(1)
-			}
-			fmt.Fprintln(os.Stderr, "  Running: brew uninstall thegentleturtle/tap/nav")
-			cmd := exec.Command("brew", "uninstall", "thegentleturtle/tap/nav")
-			cmd.Stdout = os.Stderr
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
-				fmt.Fprintln(os.Stderr, "Homebrew uninstall failed:", err)
-				os.Exit(1)
-			}
-			fmt.Fprintln(os.Stderr, "\n  nav has been uninstalled. Restart your terminal to apply changes.")
-			os.Exit(0)
+			runUninstall(false)
+			return
 		default:
 			if !strings.HasPrefix(os.Args[1], "-") {
 				if os.Getenv("NAV_WRAPPED") != "1" || os.Getenv("NAV_OUTPUT") != "raw" {
@@ -209,16 +201,19 @@ func main() {
 		os.Exit(0)
 	}
 
-	runBrowser(false)
+	m := initialModel()
+	m.offerGuide = guideUnseen()
+	runBrowser(m)
 }
 
-func runBrowser(standalone bool) {
+func standaloneGuide() model {
 	m := initialModel()
-	if standalone {
-		m.guide = &guideState{standalone: true}
-	} else {
-		m.offerGuide = guideUnseen()
-	}
+	m.guide = &guideState{standalone: true}
+	return m
+}
+
+func runBrowser(m model) {
+	standalone := m.guide != nil
 	p := tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithAltScreen())
 
 	result, err := p.Run()

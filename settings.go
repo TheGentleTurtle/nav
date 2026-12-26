@@ -89,29 +89,37 @@ func loadConfig() Config {
 }
 
 func saveConfig(cfg Config) error {
+	edit, err := planConfig(cfg)
+	if err != nil {
+		return err
+	}
+	return edit.apply()
+}
+
+func planConfig(cfg Config) (fileEdit, error) {
 	path := configPath()
 	old, err := readRegular(path)
 	if err != nil {
-		return err
+		return fileEdit{}, err
 	}
 	fields := map[string]json.RawMessage{}
 	if old != nil {
 		if json.Unmarshal(old, &fields) != nil || fields == nil || json.Unmarshal(old, &Config{}) != nil {
-			return fmt.Errorf("invalid settings, repair %s before saving", path)
+			return fileEdit{}, fmt.Errorf("invalid settings, repair %s before saving", path)
 		}
 	}
 	known, err := json.Marshal(cfg)
 	if err != nil {
-		return err
+		return fileEdit{}, err
 	}
 	if err = json.Unmarshal(known, &fields); err != nil {
-		return err
+		return fileEdit{}, err
 	}
 	data, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
-		return err
+		return fileEdit{}, err
 	}
-	return replaceFile(path, old, append(data, '\n'))
+	return fileEdit{path, old, append(data, '\n')}, nil
 }
 
 func parseSortMode(s string) sortMode {

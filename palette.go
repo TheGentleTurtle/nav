@@ -26,6 +26,7 @@ const (
 	namedSave
 	confirmReplace
 	confirmDelete
+	uninstallHelp
 )
 
 type panel struct {
@@ -102,7 +103,10 @@ func loadShortcuts() (map[string]string, error) {
 
 func (m model) openPanel(kind toolMode) (tea.Model, tea.Cmd) {
 	p := panel{kind: kind, items: panelChoices(m.mode)}
-	if kind != palette {
+	if kind == palette {
+		// This is a help topic, never a bindable or executable command.
+		p.items = append(slices.Clone(p.items), choice{"How to uninstall nav", "uninstall-help"})
+	} else {
 		marks, _, err := readBookmarks()
 		if err != nil {
 			m.err = err.Error()
@@ -146,6 +150,9 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.err = ""
 	if key == "esc" || key == "ctrl+k" {
 		m.panel = panel{}
+		return m, nil
+	}
+	if p.kind == uninstallHelp {
 		return m, nil
 	}
 	if p.kind == confirmReplace || p.kind == confirmDelete {
@@ -212,6 +219,10 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if p.kind == bookmarkList {
 			return m.jumpMark(id)
+		}
+		if id == "uninstall-help" {
+			m.panel = panel{kind: uninstallHelp}
+			return m, nil
 		}
 		m.panel = panel{}
 		switch m.mode {
@@ -314,6 +325,14 @@ func (m model) panelView() string {
 	var lines []string
 	hint := "Esc cancel"
 	switch p.kind {
+	case uninstallHelp:
+		lines = []string{
+			tourTitle.Render("Run in your shell after quitting nav"),
+			tourAccent.Render("nav --uninstall --dry-run") + "   Preview changes",
+			tourAccent.Render("nav --uninstall") + "             Remove exact wrappers and the Homebrew app",
+			tourSoft.Render("Settings and bookmarks stay in ~/.config/nav."),
+		}
+		hint = "Esc back"
 	case confirmReplace, confirmDelete:
 		prompt := "Replace " + p.input + "?  y / n"
 		lines = []string{"Old  " + tail(display(string(p.marks[p.input])), w-5)}

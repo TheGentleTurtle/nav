@@ -6,7 +6,7 @@ Browse folders with the keyboard and press Enter to take your shell there. Press
 
 ## First time using nav?
 
-On the first launch after setup, a small card appears over your folders. Try either set of keys while the card is visible. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
+When you save [shell setup](#shell-setup), the guide opens immediately over your folders, even after a reinstall. Try the arrow keys or their Vim equivalents. Press **Enter** to start the practice folders or **Esc** to skip. Replay it anytime with `nav --guide`.
 
 | Arrow | Vim | Action |
 |:-----:|:---:|--------|
@@ -43,7 +43,9 @@ The counter tracks completed actions for the current session. Open **More topics
 
 Finishing plays a short animation, then restores your original selection. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
 
-Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. Only the first-run offer writes a marker at `~/.config/nav/guide-seen`. It contains no folder names or progress.
+Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. If you added the shell function without running setup, your first regular launch shows a smaller reminder. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
+
+Setup and the first-run reminder record that you saw the guide in `~/.config/nav/guide-seen`. It contains no folder names or progress. Replaying `nav --guide` leaves this marker alone.
 
 <details>
 <summary><b>Earlier version demo</b></summary>
@@ -80,11 +82,28 @@ go build -o nav .
 
 ## Shell setup
 
-Run `nav --setup` and choose Automatic or Manual. A bare first launch also starts setup. Automatic setup targets `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/functions/nav.fish` according to `$SHELL`. Finish the font question to apply your choices. Cancelling earlier leaves the files alone. Restart the shell to load the function.
+Run `nav` for the first time or use `nav --setup` to repeat setup.
+
+1. **Connect your shell.** Automatic shows the file it will update for your shell, either `~/.zshrc`, `~/.bashrc` or `~/.config/fish/functions/nav.fish`. Manual prints the function for you to copy after practice.
+2. **Choose how files look.** Compare the samples. Choose Plain text if the icons look like boxes. Press **Enter** to save. **Esc** before saving cancels without changing files.
+3. **Try the guide** or press **Esc** to skip it. If you chose Manual, add the printed function to the indicated file. Open a new terminal and run `nav`.
 
 **Upgrading an older wrapper?** Run `nav --setup` again. The updated functions preserve spaces, shell punctuation, and embedded or trailing newlines. Automatic setup recognizes the original and current managed blocks. It refuses ambiguous markers, customized blocks, symlinked destination files, and unrelated Fish function files. For custom startup files, use Manual or copy the matching function from `nav --help`.
 
 The UI, help, setup, and diagnostics go to stderr. Only a selected directory goes to stdout. Existing wrappers using `NAV_WRAPPED=1` get newline-terminated output. The updated functions also set `NAV_OUTPUT=raw` to receive exactly the path bytes. Legacy integrations that could silently lose a newline get an upgrade diagnostic instead. Quit and failed selections produce no path. The wrapper checks success and directory existence before changing directories.
+
+## Uninstall
+
+In nav, press **?** or type `:uninstall` and press **Enter** to see instructions. This palette entry only shows help. Run these commands in your shell.
+
+```sh
+nav --uninstall --dry-run  # preview the shell files and Homebrew command
+nav --uninstall            # remove matching functions and uninstall nav
+```
+
+The preview makes no changes. Uninstall checks all supported startup files before editing any of them. Only a complete, byte-for-byte match for a current or previous nav function for that shell is removed. Edited or duplicate marked blocks and symlinked files stop the check. Other shell content, bookmarks and settings stay in place. Open a new terminal afterward to clear the old function from memory.
+
+If you use `brew uninstall` directly, Homebrew leaves the shell function in place. Run `nav --guide` to replay practice after reinstalling, or `nav --setup` to repeat the full setup.
 
 ## Commands
 

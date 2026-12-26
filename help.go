@@ -29,6 +29,11 @@ func helpSections() []helpSection {
 			{"' + letter", "Jump to saved folder"},
 			{"b", "Browse bookmarks · Ctrl+D removes"},
 		}},
+		{"From your shell", []helpEntry{
+			{"nav --setup", "Connect your shell and choose icons"},
+			{"nav --uninstall", "Remove exact wrappers and nav · add --dry-run to preview"},
+			{"nav --help", "Show all shell options"},
+		}},
 		{"Navigation", []helpEntry{
 			{"↑ ↓", "Move up or down one row (wraps)"},
 			{"→ / ←", "Enter folder / go to parent"},
@@ -107,7 +112,7 @@ func renderedHelpLines() []string {
 	for _, sec := range helpSections() {
 		lines = append(lines, "  "+sectionStyle.Render(sec.title))
 		for _, e := range sec.entries {
-			keyW := 14
+			keyW := 15
 			k := e.key
 			k += strings.Repeat(" ", max(0, keyW-ansi.StringWidth(k)))
 			lines = append(lines, "    "+keyStyle.Render(k)+"  "+descStyle.Render(e.desc))

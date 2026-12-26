@@ -40,9 +40,13 @@ func TestWrapperLifecycle(t *testing.T) {
 			if info.Mode().Perm() != 0640 {
 				t.Fatal(info.Mode())
 			}
-			removed, err := removeWrapperFromFile(path)
+			edits, err := planWrapperRemovals()
 			check(t, err)
-			if !removed || contents(t, path) != "# user\n\n# keep\n" {
+			if len(edits) != 1 {
+				t.Fatalf("expected one edit, got %d", len(edits))
+			}
+			check(t, edits[0].apply())
+			if contents(t, path) != "# user\n\n# keep\n" {
 				t.Fatal(contents(t, path))
 			}
 		})
@@ -60,8 +64,8 @@ func TestRefuseClobber(t *testing.T) {
 		if _, err := autoInstall(); err == nil {
 			t.Fatal("clobbered custom wrapper")
 		}
-		removeWrapperFromFile(path)
-		if contents(t, path) != raw {
+		edits, _ := planWrapperRemovals()
+		if len(edits) != 0 || contents(t, path) != raw {
 			t.Fatal("changed existing content")
 		}
 	}

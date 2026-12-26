@@ -1,0 +1,131 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func setupStepMsg(m *setupFlowModel, msg tea.Msg) tea.Cmd {
+	next, cmd := m.Update(msg)
+	*m = next.(setupFlowModel)
+	return cmd
+}
+
+func TestSetupOpensPracticeAfterReinstall(t *testing.T) {
+	fixture(t)
+	t.Setenv("SHELL", "/bin/zsh")
+	check(t, markGuideSeen())
+	check(t, replaceFile(configPath(), nil, []byte(`{"nerd_font":false,"future":42}`)))
+	check(t, replaceFile(dataPath("bookmarks.json"), nil, []byte("{}\n")))
+	m := setupFlowModel{nerdFont: loadConfig().NerdFont}
+	setupStepMsg(&m, tea.WindowSizeMsg{Width: 75, Height: 22})
+	if view := m.View(); !strings.Contains(view, "~/.zshrc") || !strings.Contains(view, "Automatic") {
+		t.Fatal(view)
+	}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	setupStepMsg(&m, enter)
+	if m.cursor != 1 || !strings.Contains(m.View(), "Plain text") {
+		t.Fatal(m.View())
+	}
+	scan := setupStepMsg(&m, enter)
+	if m.err != nil || m.practice == nil || scan == nil {
+		t.Fatalf("guide did not start after setup: %v", m.err)
+	}
+	setupStepMsg(&m, scan())
+	g := m.practice.(model)
+	if !g.guide.standalone || g.width != 75 || g.height != 22 || !strings.Contains(m.View(), "Arrow") {
+		t.Fatal(m.View())
+	}
+	setupStepMsg(&m, enter)
+	if !strings.Contains(m.View(), "Enter this folder") {
+		t.Fatal(m.View())
+	}
+	quit := setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEsc})
+	if quit == nil || m.practice.(model).selected != "" {
+		t.Fatal("practice did not exit safely")
+	}
+	if contents(t, detectShellRC()) != shellWrapper+"\n" || loadConfig().NerdFont ||
+		!strings.Contains(contents(t, configPath()), `"future": 42`) ||
+		contents(t, dataPath("bookmarks.json")) != "{}\n" {
+		t.Fatal("unexpected changes after setup")
+	}
+}
+
+func TestSetupCancelManualAndInvalidConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SHELL", "/bin/fish")
+	m := setupFlowModel{width: 80, height: 24}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter")})
+	if m.step != stepWrapper {
+		t.Fatal("typed text started setup")
+	}
+	setupStepMsg(&m, enter)
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y"), Paste: true})
+	if quit := setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEsc}); quit == nil || m.practice != nil {
+		t.Fatal("could not cancel")
+	}
+	setupStepMsg(&m, enter) // late input cannot undo cancellation
+	for _, path := range []string{configPath(), dataPath("guide-seen"), detectShellRC()} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected write to %s", path)
+		}
+	}
+	check(t, replaceFile(configPath(), nil, []byte("{")))
+	m = setupFlowModel{width: 80, height: 24}
+	setupStepMsg(&m, enter)
+	setupStepMsg(&m, enter)
+	if m.err == nil || m.practice != nil || contents(t, configPath()) != "{" {
+		t.Fatal("invalid config should stop setup")
+	}
+	if _, err := os.Stat(detectShellRC()); !os.IsNotExist(err) {
+		t.Fatal("wrapper written before checking settings")
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	m = setupFlowModel{width: 80, height: 24}
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyDown})
+	setupStepMsg(&m, enter)
+	if !strings.Contains(m.View(), "nav.fish") {
+		t.Fatal(m.View())
+	}
+	setupStepMsg(&m, tea.WindowSizeMsg{Width: 110, Height: 36})
+	if !strings.Contains(m.View(), "function nav") {
+		t.Fatal("missing manual preview", m.View())
+	}
+	setupStepMsg(&m, enter)
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if m.err != nil || !m.manual || m.practice == nil || !loadConfig().NerdFont {
+		t.Fatal("manual setup failed", m.err)
+	}
+	if _, err := os.Stat(detectShellRC()); !os.IsNotExist(err) {
+		t.Fatal("manual setup edited Fish config")
+	}
+}
+
+func TestSetupResize(t *testing.T) {
+	t.Setenv("SHELL", "/bin/fish")
+	for _, page := range []setupStep{stepWrapper, stepShowManual, stepNerdFont} {
+		m := setupFlowModel{step: page}
+		for _, size := range [][2]int{{0, 0}, {1, 1}, {24, 4}, {25, 5}, {34, 9}, {40, 15}, {56, 18}, {80, 24}, {120, 45}} {
+			w, h := size[0], size[1]
+			setupStepMsg(&m, tea.WindowSizeMsg{Width: w, Height: h})
+			view := m.View()
+			if view != "" && strings.Count(view, "\n") >= h {
+				t.Fatal(size, view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) > w {
+					t.Fatalf("%v overflowed: %s", size, line)
+				}
+			}
+			if w >= 25 && (!strings.Contains(view, "Enter") || !strings.Contains(view, "Esc Cancel")) {
+				t.Fatalf("%v missing controls: %s", size, view)
+			}
+		}
+	}
+}

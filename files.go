@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+// Validate all inputs before applying edits. Each replacement checks that
+// the original bytes still match the file we reviewed.
+type fileEdit struct {
+	path      string
+	old, data []byte
+}
+
+func (e fileEdit) apply() error {
+	return replaceFile(e.path, e.old, e.data)
+}
+
 // Refuse links and special files. Recheck the original before replacing it.
 func readRegular(path string) ([]byte, error) {
 	if !filepath.IsAbs(path) {
@@ -65,14 +76,18 @@ func replaceFile(path string, old, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-func wrapperBlock(text string) (string, error) {
+func wrapperBlock(path, text string) (string, error) {
 	const start = "# --- nav - terminal directory navigator ---"
 	const end = "# --- end nav ---"
 	if !strings.Contains(text, start) && !strings.Contains(text, end) {
 		return "", nil
 	}
 	if strings.Count(text, start) == 1 && strings.Count(text, end) == 1 {
-		for _, block := range []string{shellWrapper, fishWrapper, legacyShellWrapper, legacyFishWrapper, rawShellWrapper, rawFishWrapper} {
+		blocks := []string{shellWrapper, legacyShellWrapper, rawShellWrapper}
+		if filepath.Ext(path) == ".fish" {
+			blocks = []string{fishWrapper, legacyFishWrapper, rawFishWrapper}
+		}
+		for _, block := range blocks {
 			if strings.Contains("\n"+text+"\n", "\n"+block+"\n") {
 				return block, nil
 			}
@@ -91,7 +106,7 @@ func autoInstall() (string, error) {
 		return "", err
 	}
 	text := string(old)
-	block, err := wrapperBlock(text)
+	block, err := wrapperBlock(path, text)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
@@ -114,25 +129,6 @@ func autoInstall() (string, error) {
 		return "", err
 	}
 	return "Installed in " + display(path), nil
-}
-
-func removeWrapperFromFile(path string) (bool, error) {
-	old, err := readRegular(path)
-	if err != nil {
-		return false, err
-	}
-	text := string(old)
-	block, err := wrapperBlock(text)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
-	if block == "" {
-		return false, nil
-	}
-	if strings.Contains(text, block+"\n") {
-		block += "\n"
-	}
-	return true, replaceFile(path, old, []byte(strings.Replace(text, block, "", 1)))
 }
 
 func writeNew(path string, data []byte) error {
