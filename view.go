@@ -356,6 +356,11 @@ func (m model) View() string {
 	case modeSettings:
 		return frame(m.renderSettings(), m.width, m.height)
 	}
+	return m.directoryView(nil)
+}
+
+// Practice replaces only the keyboard hint in the normal status bar.
+func (m model) directoryView(practice *guideState) string {
 	path := m.cwd
 	if home, err := os.UserHomeDir(); err == nil && (path == home || strings.HasPrefix(path, home+"/")) {
 		path = "~" + path[len(home):]
@@ -429,7 +434,12 @@ func (m model) View() string {
 			hint = prompt
 		}
 	}
-	status := columns(dimStyle.Render(hint), dimStyle.Render(m.detail)+"  "+posStyle.Render(pos), m.width)
+	position := dimStyle.Render(m.detail) + "  " + posStyle.Render(pos)
+	if practice != nil && (m.height >= 4 || (!m.filtering && m.filter == "")) {
+		room := m.width - ansi.StringWidth(position) - 1
+		hint = practice.route.hintBar(m.entries, room, practice.topicCount())
+	}
+	status := columns(dimStyle.Render(hint), position, m.width)
 	switch {
 	case m.err != "":
 		status = "! " + display(m.err)

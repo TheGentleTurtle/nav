@@ -17,12 +17,12 @@ When you save [shell setup](#shell-setup), the guide opens immediately over your
 
 ### Follow the practice folders
 
-Try `nav --guide` anywhere, even before shell setup. Press **Enter** after the movement table. The guide creates a small folder tree in memory, so it works in an empty directory too.
+Try `nav --guide` anywhere, even before shell setup. Press **Enter** after the movement table. You’ll see `~/Practice` in the regular nav view, with your usual cursor, icons and search bar. Instructions and progress appear on the bottom line. The folders exist only in memory. Even if you already have a folder named `~/Practice`, the exercise leaves it alone.
 
 ```text
 Practice/
 ├── Enter this folder/
-│   └── ../  Go to the parent folder
+│   └── Go to the parent folder/
 ├── Find a folder by name/
 │   ├── Archive/
 │   ├── Documents/

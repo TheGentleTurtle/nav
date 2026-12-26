@@ -502,3 +502,95 @@ func BenchmarkGuideFinale(b *testing.B) {
 		_ = m.View()
 	}
 }
+
+// Compare the practice screen with a real browser pointed at an identical
+// fixture. Styling, selection, scrolling and the search prompt must match
+// byte for byte. Only the keyboard hint on the last line changes.
+func TestPracticeUsesBrowserRows(t *testing.T) {
+	m := fixture(t)
+	root := filepath.Join(os.Getenv("HOME"), "Practice")
+	for _, path := range []string{
+		"Enter this folder/Go to the parent folder", "More topics",
+		"Find a folder by name/Archive", "Find a folder by name/Documents",
+		"Find a folder by name/Home", "Find a folder by name/Photos",
+		"Find a folder by name/Projects",
+	} {
+		check(t, os.MkdirAll(filepath.Join(root, path), 0700))
+	}
+	openGuide(t, &m)
+	special(&m, tea.KeyEnter)
+	compare := func(path, search string, cursor int) {
+		t.Helper()
+		dir := filepath.Join(root, path)
+		entries, err := os.ReadDir(dir)
+		check(t, err)
+		for _, icons := range []bool{false, true} {
+			m.config.NerdFont = icons
+			for _, size := range [][2]int{{80, 24}, {34, 8}, {22, 5}} {
+				step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				real := model{cwd: dir, allEntries: entries, entries: entries, config: m.config, width: m.width, height: m.height}
+				if search != "" {
+					press(&real, "/"+search)
+				}
+				real.cursor = cursor
+				real.fixOffset()
+				want := strings.Split(real.View(), "\n")
+				got := strings.Split(m.View(), "\n")
+				if len(got) != len(want) || strings.Join(got[:len(got)-1], "\n") != strings.Join(want[:len(want)-1], "\n") {
+					t.Fatalf("practice differs at %v icons=%t\n%s\nwant\n%s", size, icons, m.View(), real.View())
+				}
+				bar := ansi.Strip(got[len(got)-1])
+				if strings.Contains(bar, "…") || (m.width >= 30 && !strings.Contains(bar, m.guide.route.progress())) {
+					t.Fatal("clipped hint or missing progress", m.View())
+				}
+			}
+		}
+	}
+	compare("", "", 0)
+	special(&m, tea.KeyRight)
+	compare("Enter this folder", "", 0)
+	special(&m, tea.KeyLeft)
+	special(&m, tea.KeyDown)
+	compare("", "", 1)
+	special(&m, tea.KeyRight)
+	press(&m, "G")
+	compare("Find a folder by name", "", 4)
+	press(&m, "/home")
+	compare("Find a folder by name", "home", 0)
+}
+
+func TestPracticeDoesNotOpenRealDirectory(t *testing.T) {
+	m := fixture(t)
+	before := m.View()
+	home := os.Getenv("HOME")
+	real := filepath.Join(home, "Practice")
+	check(t, os.Mkdir(real, 0700))
+	check(t, os.WriteFile(filepath.Join(real, "private"), []byte("untouched"), 0600))
+	openGuide(t, &m)
+	special(&m, tea.KeyEnter)
+	for _, key := range []string{"~", "o", "R", "c", "t", "p", "M", ":", "S", " "} {
+		if press(&m, key) != nil || m.selected != "" {
+			t.Fatal("practice dispatched a real action", key)
+		}
+	}
+	press(&m, "?")
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "~/Practice") || strings.Contains(view, "alpha") || strings.Contains(view, "private") {
+		t.Fatal("topic picker exposed live files", view)
+	}
+	special(&m, tea.KeyEsc)
+	followRoute(t, &m)
+	special(&m, tea.KeyTab)
+	if m.guide.route.editing || !strings.Contains(m.View(), "1 of 5") {
+		t.Fatal("Tab did not accept search", m.View())
+	}
+	special(&m, tea.KeyEsc)
+	if m.View() != before || m.selected != "" || contents(t, filepath.Join(real, "private")) != "untouched" {
+		t.Fatal("practice did not restore browser", m.View())
+	}
+	entries, err := os.ReadDir(real)
+	check(t, err)
+	if len(entries) != 1 {
+		t.Fatal("practice created real folders")
+	}
+}

@@ -33,7 +33,7 @@ func (m *model) practiceHeight() int {
 	case moveLesson:
 		return max(1, m.height-len(m.movementCard(m.guide))+1)
 	case browseLesson:
-		return max(1, m.height-len(m.guide.route.card(m.width, m.height, m.guide.topicCount()))+1)
+		return m.height
 	}
 	width := m.guideWidth()
 	if width == 0 {
@@ -145,8 +145,11 @@ func (m model) guideView() string {
 	if g != nil && g.finale.active() {
 		return m.finaleView(g)
 	}
-	if g != nil && !g.menu && g.page == browseLesson {
-		return m.practiceView(g.route.card(m.width, m.height, g.topicCount()))
+	if g != nil && g.page == browseLesson {
+		m = g.route.browser(&m)
+		if !g.menu {
+			return m.directoryView(g)
+		}
 	}
 	if g == nil || (g.page == moveLesson && !g.menu) {
 		return m.practiceView(m.movementCard(g))

@@ -1,23 +1,26 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io/fs"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/sahilm/fuzzy"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // These folders exist only in the guide. Their names never reach the disk,
 // the directory cache, or the shell's selected path.
-type practiceFolder int
+type practiceFolder string
 
 const (
-	practiceRoot practiceFolder = iota
-	practiceChild
-	practiceSearch
+	practiceRoot   practiceFolder = ""
+	practiceChild  practiceFolder = "Enter this folder"
+	practiceSearch practiceFolder = "Find a folder by name"
+	practiceTopics practiceFolder = "More topics"
 )
 
 const extraTopics = len(lessons) - int(jumpLesson)
@@ -25,10 +28,10 @@ const extraTopics = len(lessons) - int(jumpLesson)
 type practiceRoute struct {
 	folder  practiceFolder
 	cursor  int
+	offset  int
 	done    int
 	editing bool
 	query   string
-	hint    string
 }
 
 func (g *guideState) topicCount() int {
@@ -43,46 +46,71 @@ func (g *guideState) topicCount() int {
 
 func (r practiceRoute) progress() string { return fmt.Sprintf("%d / 4", r.done) }
 
-var practiceNames = []string{"Archive", "Documents", "Home", "Photos", "Projects"}
+func (d practiceFolder) Name() string               { return string(d) }
+func (d practiceFolder) IsDir() bool                { return true }
+func (d practiceFolder) Type() fs.FileMode          { return fs.ModeDir }
+func (d practiceFolder) Info() (fs.FileInfo, error) { return nil, fs.ErrInvalid }
 
-func (r practiceRoute) entries() []string {
-	switch r.folder {
-	case practiceRoot:
-		return []string{"Enter this folder", "Find a folder by name", "More topics"}
-	case practiceChild:
-		return []string{"Go to the parent folder"}
+var practiceFolders = map[practiceFolder][]fs.DirEntry{
+	practiceRoot:   {practiceChild, practiceSearch, practiceTopics},
+	practiceChild:  {practiceFolder("Go to the parent folder")},
+	practiceSearch: {practiceFolder("Archive"), practiceFolder("Documents"), practiceFolder("Home"), practiceFolder("Photos"), practiceFolder("Projects")},
+}
+
+func (r practiceRoute) entries() ([]fs.DirEntry, [][]int) {
+	return filterEntries(context.Background(), practiceFolders[r.folder], r.query)
+}
+
+// Give the renderer a detached listing. Never dispatch real commands,
+// scans or detail requests against these display-only paths.
+func (r practiceRoute) browser(live *model) model {
+	path := "~/Practice"
+	if r.folder != practiceRoot {
+		path += "/" + r.folder.Name()
 	}
-	if r.query == "" {
-		return practiceNames
+	visible, hits := r.entries()
+	b := model{
+		width: live.width, height: live.height, config: live.config,
+		sortMode: live.sortMode, showHidden: live.showHidden,
+		cwd: path, allEntries: practiceFolders[r.folder], entries: visible,
+		cursor: r.cursor, offset: r.offset, filter: r.query, filtering: r.editing, matchIndices: hits,
 	}
-	var names []string
-	for _, hit := range fuzzy.Find(r.query, practiceNames) {
-		names = append(names, hit.Str)
+	b.fixOffset()
+	if len(visible) > 0 {
+		folder := practiceFolder(visible[b.cursor].Name())
+		count := len(practiceFolders[folder])
+		if folder == practiceTopics {
+			count = extraTopics
+		}
+		b.detail = itemCount(count)
 	}
-	return names
+	return b
 }
 
 func (r *practiceRoute) filter(query string) {
-	r.query, r.cursor = query, 0
-	if names := r.entries(); len(names) == 1 && names[0] == "Home" {
+	r.query, r.cursor, r.offset = query, 0, 0
+	if entries, _ := r.entries(); len(entries) == 1 && entries[0].Name() == "Home" {
 		r.done = max(r.done, 3)
 	}
 }
 
 func (r *practiceRoute) typeQuery(text string) {
+	query := r.query
 	for _, ch := range text {
 		if ch == '/' {
 			r.editing = !r.editing
-		} else if r.editing && unicode.IsPrint(ch) && len(r.query) < 64 {
-			r.filter(r.query + string(ch))
+		} else if r.editing && unicode.IsPrint(ch) && len(query) < 64 {
+			query += string(ch)
 		}
+	}
+	if query != r.query {
+		r.filter(query)
 	}
 }
 
 func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	g := m.guide
 	r := &g.route
-	r.hint = ""
 	key := k.String()
 	if r.folder == practiceSearch {
 		switch {
@@ -91,6 +119,9 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case r.editing && k.Type == tea.KeySpace:
 			r.typeQuery(" ")
+			return m, nil
+		case r.editing && key == "tab":
+			r.editing = false
 			return m, nil
 		case r.editing && key == "backspace":
 			_, size := utf8.DecodeLastRuneInString(r.query)
@@ -104,16 +135,13 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
 		return m, nil
 	}
-	names := r.entries()
+	b := r.browser(&m)
+	if b.moveCursor(key) {
+		b.fixOffset()
+		r.cursor, r.offset = b.cursor, b.offset
+		return m, nil
+	}
 	switch key {
-	case "up", "down", "k", "j":
-		delta := 1
-		if key == "up" || key == "k" {
-			delta = -1
-		}
-		if len(names) > 0 {
-			r.cursor = (r.cursor + delta + len(names)) % len(names)
-		}
 	case "left", "h", "backspace":
 		switch r.folder {
 		case practiceRoot:
@@ -125,25 +153,23 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			r.cursor = 1
 			r.query, r.editing = "", false
 		}
-		r.folder = practiceRoot
+		r.folder, r.offset = practiceRoot, 0
 	case "right", "l":
 		if r.folder == practiceRoot {
-			switch r.cursor {
-			case 0:
-				r.folder = practiceChild
+			switch b.entries[b.cursor] {
+			case practiceChild:
+				r.folder, r.offset = practiceChild, 0
 				r.done = max(r.done, 1)
-			case 1:
+			case practiceSearch:
 				if r.done >= 2 {
-					r.folder, r.cursor = practiceSearch, 0
-				} else {
-					r.hint = "↑ then →  Open the first folder."
+					r.folder, r.cursor, r.offset = practiceSearch, 0, 0
 				}
-			case 2:
+			case practiceTopics:
 				g.menu, g.focus = true, int(jumpLesson)
 			}
 		}
 	case "enter":
-		if r.folder == practiceSearch && r.done == 3 && len(names) > 0 && names[r.cursor] == "Home" {
+		if r.folder == practiceSearch && r.done == 3 && len(b.entries) > 0 && b.entries[b.cursor].Name() == "Home" {
 			r.done = 4
 			g.practiced[browseLesson] = true
 			return m.startFinale()
@@ -152,117 +178,53 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (r practiceRoute) instruction(names []string) string {
-	if r.hint != "" {
-		return r.hint
-	}
+func (r practiceRoute) instruction(entries []fs.DirEntry) (full, short string) {
 	switch r.folder {
 	case practiceChild:
-		return "←  Return to Practice"
+		return "←  Return to Practice", "← Back"
 	case practiceSearch:
 		switch {
-		case len(names) == 0 && !r.editing:
-			return "/  Edit your search for Home"
-		case len(names) == 0:
-			return "Backspace edits, Ctrl+U clears."
-		case r.done == 3 && names[r.cursor] == "Home":
-			return "Enter  Choose Home and finish"
+		case len(entries) == 0 && !r.editing:
+			return "/  Edit your search for Home", "/ Edit"
+		case len(entries) == 0:
+			return "Backspace edits, Ctrl+U clears.", "Ctrl+U"
+		case r.done == 3 && entries[r.cursor].Name() == "Home":
+			return "Enter  Choose Home and finish", "Enter ✓"
 		case !r.editing:
-			return "/  Search for Home"
+			return "/  Search for Home", "/home"
 		default:
-			return "Type home to narrow the list."
+			return "Type home to narrow the list.", "Type home"
 		}
 	}
 	switch {
 	case r.cursor == 2:
-		return "→  Try more skills in your own folders"
+		return "→  Practice in your own folders", "→ Topics"
 	case r.cursor == 1 && r.done < 2:
-		return "↑  Start with the first folder"
+		return "↑ then →  Open the first folder", "↑ then →"
 	case r.cursor == 1:
-		return "→  Open the search exercise"
+		return "→  Open the search exercise", "→ Open"
 	case r.done >= 2:
-		return "↓ then →  Open the next folder"
+		return "↓ then →  Open the next folder", "↓ then →"
 	default:
-		return "→  Enter the highlighted folder"
+		return "→  Enter the highlighted folder", "→ Open"
 	}
 }
 
-func (r practiceRoute) card(w, h, topics int) []string {
-	box := w >= 36 && h >= 11
-	if box {
-		w, h = min(54, w-6), h-2
-	}
-	path := [...]string{"Practice/", "Practice/Enter this folder/", "Practice/Find a folder by name/"}[r.folder]
-	names := r.entries()
-	hint := r.instruction(names)
-	if h < 4 {
-		return []string{r.progress() + "  " + hint}
-	}
-	rows := []string{tourAccent.Render(columns(path, r.progress(), w))}
-	if h >= 8 {
-		filled := w * r.done / 4
-		rows = append(rows, tourDone.Render(strings.Repeat("━", filled))+tourSoft.Render(strings.Repeat("─", w-filled)))
-	}
-	if r.folder == practiceSearch && (r.editing || r.query != "") {
-		query := "/ " + display(r.query)
-		if r.editing {
-			query += "▏"
+func (r practiceRoute) hintBar(entries []fs.DirEntry, room, topics int) string {
+	full, short := r.instruction(entries)
+	prefix := r.progress() + "  "
+	hint := prefix + full
+	if ansi.StringWidth(hint) > room {
+		hint = prefix + short
+		if ansi.StringWidth(hint) > room {
+			return short
 		}
-		rows = append(rows, searchInput.Render(tail(query, w)))
 	}
-	footer := "↑↓ Move   ← Parent   ? Topics   Esc Exit"
-	if w < 40 {
-		footer = "↑↓ Move  ? Topics  Esc Exit"
-	}
-	timeline := h >= 10 && w >= 42
-	room := h - len(rows) - 2
-	if timeline {
-		room--
-	}
-	room = max(1, room)
-	start := max(0, min(r.cursor-room/2, len(names)-room))
-	for i := start; i < min(len(names), start+room); i++ {
-		mark, style, info := "  ", tourSoft, ""
-		if r.folder == practiceRoot {
-			switch {
-			case i == 0 && r.done >= 2, i == 1 && r.done >= 3:
-				info = "✓"
-			case i == 2:
-				info = fmt.Sprintf("%d/%d", topics, extraTopics)
-			}
+	menu := fmt.Sprintf("  ? Topics %d/%d", topics, extraTopics)
+	for _, suffix := range []string{menu + "  Esc Exit", "  Esc Exit"} {
+		if ansi.StringWidth(hint+suffix) <= room {
+			return hint + suffix
 		}
-		if i == r.cursor {
-			mark, style = "› ", tourAccent
-		}
-		name := names[i] + "/"
-		if r.folder == practiceChild {
-			name = "../  " + names[i]
-		}
-		rows = append(rows, style.Render(columns(mark+name, info, w)))
 	}
-	if len(names) == 0 {
-		rows = append(rows, tourSoft.Render("  No matching folders"))
-	}
-	// Keep the card anchored as folders open or search results narrow.
-	for len(rows) < min(7, h-2) {
-		rows = append(rows, "")
-	}
-	if timeline {
-		var steps []string
-		for i, label := range []string{"Open", "Return", "Search", "Choose"} {
-			if r.done > i {
-				steps = append(steps, tourDone.Render("✓ "+label))
-			} else if i == r.done {
-				steps = append(steps, tourAccent.Render("› "+label))
-			} else {
-				steps = append(steps, tourSoft.Render("· "+label))
-			}
-		}
-		rows = append(rows, strings.Join(steps, "   "))
-	}
-	rows = append(rows, tourTitle.Render(hint), tourSoft.Render(footer))
-	if box {
-		return guideBox(rows, w)
-	}
-	return rows
+	return hint
 }

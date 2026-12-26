@@ -353,10 +353,14 @@ func detailFor(path string) string {
 	if len(names) > 1000 {
 		return "1000+ items"
 	}
-	if len(names) == 1 {
+	return itemCount(len(names))
+}
+
+func itemCount(n int) string {
+	if n == 1 {
 		return "1 item"
 	}
-	return fmt.Sprintf("%d items", len(names))
+	return fmt.Sprintf("%d items", n)
 }
 
 type actionResult struct {
@@ -651,7 +655,39 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m.command(key)
 }
 
+// Moving within a list never needs a path. Practice uses the same movement
+// rules without dispatching commands that can touch the filesystem.
+func (m *model) moveCursor(key string) bool {
+	n := len(m.entries)
+	switch key {
+	case "j", "down", "ctrl+n", "k", "up", "ctrl+p", "J", "K", "shift+down", "shift+up":
+		delta := map[string]int{"j": 1, "down": 1, "ctrl+n": 1, "k": -1, "up": -1, "ctrl+p": -1, "J": 10, "K": -10, "shift+down": 10, "shift+up": -10}[key]
+		if n > 0 {
+			m.cursor = ((m.cursor+delta)%n + n) % n
+		}
+	case "g":
+		m.cursor = 0
+	case "G", "end":
+		m.cursor = max(0, n-1)
+	case "pgdown", "ctrl+d", "pgup", "ctrl+u":
+		page := *m
+		page.height = m.practiceHeight()
+		delta := page.viewportHeight()
+		if key == "pgup" || key == "ctrl+u" {
+			delta = -delta
+		}
+		m.cursor = max(0, min(n-1, m.cursor+delta))
+	default:
+		return false
+	}
+	return true
+}
+
 func (m model) command(key string) (tea.Model, tea.Cmd) {
+	if m.moveCursor(key) {
+		cmd := m.details()
+		return m, cmd
+	}
 	n := len(m.entries)
 	target := m.target()
 	switch key {
@@ -672,23 +708,6 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 		if m.preview && !m.splitView() {
 			m.err = "Preview needs at least 72 columns and 6 rows"
 		}
-	case "j", "down", "ctrl+n", "k", "up", "ctrl+p", "J", "K", "shift+down", "shift+up":
-		delta := map[string]int{"j": 1, "down": 1, "ctrl+n": 1, "k": -1, "up": -1, "ctrl+p": -1, "J": 10, "K": -10, "shift+down": 10, "shift+up": -10}[key]
-		if n > 0 {
-			m.cursor = ((m.cursor+delta)%n + n) % n
-		}
-	case "g":
-		m.cursor = 0
-	case "G", "end":
-		m.cursor = max(0, n-1)
-	case "pgdown", "ctrl+d", "pgup", "ctrl+u":
-		page := m
-		page.height = m.practiceHeight()
-		delta := page.viewportHeight()
-		if key == "pgup" || key == "ctrl+u" {
-			delta = -delta
-		}
-		m.cursor = max(0, min(n-1, m.cursor+delta))
 	case "h", "left", "backspace":
 		target = filepath.Dir(m.cwd)
 		if target == m.cwd {
