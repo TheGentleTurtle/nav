@@ -10,10 +10,14 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.4.2"
+const version = "1.5.0"
+
+// Package-level styles are built before init runs. Bind them to the same
+// terminal as the browser, even when the shell captures stdout.
+var tuiRenderer = lipgloss.NewRenderer(os.Stderr)
 
 func init() {
-	lipgloss.SetDefaultRenderer(lipgloss.NewRenderer(os.Stderr))
+	lipgloss.SetDefaultRenderer(tuiRenderer)
 }
 
 const shellWrapper = `# --- nav - terminal directory navigator ---
@@ -54,7 +58,7 @@ https://getnav.dev   |   https://github.com/TheGentleTurtle/nav
 Usage:
   nav                Open the file navigator
   nav NAME           Jump to an exact saved bookmark with the updated shell function
-  nav --guide        Practice in your own folders without changing them
+  nav --guide        Explore practice folders and try nav in your own directory
   nav -h, --help     Show this help
   nav -v, --version  Print version
   nav -s, --setup    Run the shell wrapper setup

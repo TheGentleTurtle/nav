@@ -14,8 +14,6 @@ type lesson int
 const (
 	moveLesson lesson = iota
 	browseLesson
-	findLesson
-	finishLesson
 
 	// Extra topics are available from the picker after the short introduction.
 	jumpLesson
@@ -31,34 +29,20 @@ const (
 type lessonCard struct{ title, description, exercise string }
 
 var lessons = [...]lessonCard{
-	moveLesson: {title: "Movement keys"},
-	browseLesson: {
-		"Open a folder",
-		"A slash (/) marks a folder. Watch the path above the list change as you move. Practice leaves your shell in place.",
-		"Choose with ↑ ↓. Press → to enter or ← to go up.",
-	},
-	findLesson: {
-		"Find a name",
-		"Type a few letters in order to narrow the list. They can be anywhere in the name.",
-		"Press / and type part of a name you see above.",
-	},
-	finishLesson: {
-		"Choose where to land",
-		"After practice, choose a folder with ↑ ↓.\nEnter   Go to the highlighted folder\nSpace   Go to the folder shown at the top\nq       Quit without changing folders",
-		"Press Enter to finish or ? to explore more topics.",
-	},
+	moveLesson:   {title: "Movement keys"},
+	browseLesson: {title: "Practice folders"},
 	jumpLesson: {
 		"Move through long lists",
 		"Shift+↑ or Shift+↓ jumps ten rows. PgUp and PgDn move a screen at a time. Use g for the first row and G for the last.",
 		"Try Shift+↓, then g to return to the top.",
 	},
 	previewLesson: {
-		"Look inside",
+		"Preview an item",
 		"Preview text or folder contents beside the list. Press p again to hide the preview.",
 		"Press p, then use ↑ ↓ to preview different items.",
 	},
 	sortLesson: {
-		"Change the list",
+		"Sort and show hidden files",
 		"Press s to sort by name, newest or largest. The top right shows the current order. Press r to refresh.",
 		"Press . to show hidden names, then s to sort.",
 	},
@@ -78,50 +62,22 @@ var lessons = [...]lessonCard{
 		"Try m then p, or M and a name. Nothing is saved.",
 	},
 	actionsLesson: {
-		"Act on the selection",
+		"Copy a path or open a file",
 		"Press c to copy the path, o to open the item or R to reveal it in Finder. The : menu has more copy options.",
 		"Choose with ↑ ↓ and try c, o or R for a dry run.",
 	},
 	settingsLesson: {
-		"Make it yours",
+		"Try a setting",
 		"Use ↑ ↓ to pick a setting and ← → to change it. Outside practice, S asks to save and Esc cancels.",
 		"Press , then try ↓ and →. Changes here are temporary.",
 	},
 }
 
-// Show the next useful action in the context of the live folder.
 func (m model) currentLesson(g *guideState) lessonCard {
 	card := lessons[g.page]
-	switch g.page {
-	case browseLesson:
-		switch {
-		case len(m.entries) == 0:
-			card.exercise = "This folder is empty. Press ← to go up one level."
-		case m.cwd != g.startFolder && filepath.Dir(m.cwd) == g.startFolder:
-			card.exercise = "Press ← to return. Your folder will stay highlighted."
-		case !m.entries[m.cursor].IsDir() && m.entries[m.cursor].Type()&os.ModeSymlink == 0:
-			card.exercise = "Use ↑ ↓ to find a folder ending in /, or ← to go up."
-		}
-	case findLesson:
-		switch {
-		case len(m.allEntries) == 0:
-			card.exercise = "No names here. Press Shift+Tab to try another folder."
-		case m.searching:
-			card.exercise = "Finding matches…"
-		case m.filtering && m.filter == "":
-			card.exercise = "Type a few letters from a name above."
-		case m.filtering && len(m.entries) == 0:
-			card.exercise = "No matches. Try Backspace or Ctrl+U to start over."
-		case m.filtering:
-			card.exercise = "Use ↑ ↓ to pick a match. Press / to keep the results."
-		case m.filter != "":
-			card.exercise = "Press / to edit. In normal use, Esc resets the list."
-		}
-	case treeLesson:
-		if m.mode == modeTree {
-			card.description = "Press f for folders only, i to toggle ignored names, . for hidden names and m for Markdown. Outside practice, c copies and S saves."
-			card.exercise = "→ adds a level. ← removes one. Scroll with ↑ ↓."
-		}
+	if g.page == treeLesson && m.mode == modeTree {
+		card.description = "Press f for folders only, i to toggle ignored names, . for hidden names and m for Markdown. Outside practice, c copies and S saves."
+		card.exercise = "→ adds a level. ← removes one. Scroll with ↑ ↓."
 	}
 	return card
 }
@@ -129,14 +85,15 @@ func (m model) currentLesson(g *guideState) lessonCard {
 // The guide borrows the browser's live data but only dispatches an explicit
 // set of read-only actions. On exit the original snapshot and cursor return.
 type guideState struct {
-	original    *model
-	startFolder string
-	page        lesson
-	menu        bool
-	focus       int
-	feedback    string
-	practiced   [len(lessons)]bool
-	standalone  bool
+	original   *model
+	route      practiceRoute
+	finale     guideFinale
+	page       lesson
+	menu       bool
+	focus      int
+	feedback   string
+	practiced  [len(lessons)]bool
+	standalone bool
 }
 
 func guideUnseen() bool {
@@ -164,7 +121,7 @@ func (m model) startGuide(page lesson) (tea.Model, tea.Cmd) {
 	m.offerGuide = false
 	m.pending = nil
 	saved := m
-	m.guide = &guideState{original: &saved, startFolder: m.cwd, page: page}
+	m.guide = &guideState{original: &saved, page: page}
 	m.history = maps.Clone(m.history)
 	m.preview = false
 	m.filter, m.filtering = "", false
@@ -195,7 +152,7 @@ func (m model) exitGuide() (tea.Model, tea.Cmd) {
 
 func (m model) lessonAt(page lesson) (tea.Model, tea.Cmd) {
 	if page >= lesson(len(lessons)) {
-		return m.exitGuide()
+		page = browseLesson
 	}
 	if m.cancel != nil {
 		m.cancel()
@@ -207,7 +164,6 @@ func (m model) lessonAt(page lesson) (tea.Model, tea.Cmd) {
 	m.job, m.cancel = nil, nil
 	m.treeCache, m.treeViews, m.treeLines, m.treeOutput = nil, nil, nil, ""
 	m.guide.page = page
-	m.guide.startFolder = m.cwd
 	m.guide.menu = false
 	m.guide.feedback = ""
 	m.mode, m.panel = modeNormal, panel{}
@@ -227,22 +183,14 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Paste || k.Alt {
 		return m, nil
 	}
-	if k.Type == tea.KeyRunes && len(k.Runes) > 1 && g.page != findLesson && g.page != commandsLesson && g.page != marksLesson {
-		return m, nil
+	if g.finale.active() {
+		return m.exitGuide()
 	}
 	if m.loading && g.standalone && m.stamp == nil && key != "esc" {
 		return m, nil
 	}
+	// A burst of typed letters such as "enter" is text, never a special key.
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
-		if (g.page == marksLesson && m.panel.kind == closed) || (g.page == findLesson && !m.filtering) || (g.page == commandsLesson && m.panel.kind == closed) {
-			var cmds []tea.Cmd
-			for _, r := range k.Runes {
-				next, c := m.guideKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-				m = next.(model)
-				cmds = append(cmds, c)
-			}
-			return m, tea.Batch(cmds...)
-		}
 		key = "text"
 	}
 	if g.menu {
@@ -261,11 +209,6 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "esc":
 		return m.exitGuide()
-	case "enter", "tab":
-		if g.page == finishLesson {
-			return m.exitGuide()
-		}
-		return m.lessonAt(g.page + 1)
 	case "shift+tab":
 		return m.lessonAt(max(0, g.page-1))
 	case "?":
@@ -273,18 +216,38 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		g.focus = int(g.page)
 		return m, nil
 	}
+	if g.page == browseLesson {
+		return m.routeKey(k)
+	}
+	if key == "enter" || key == "tab" {
+		return m.lessonAt(g.page + 1)
+	}
+	if key == "text" {
+		if g.page != commandsLesson && g.page != marksLesson {
+			return m, nil
+		}
+		if m.panel.kind == closed {
+			var cmds []tea.Cmd
+			for _, r := range k.Runes {
+				next, c := m.guideKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+				m = next.(model)
+				cmds = append(cmds, c)
+			}
+			return m, tea.Batch(cmds...)
+		}
+	}
 	if m.loading {
 		return m, nil
 	}
 	m.err = ""
 	// A practice key can never fall through into normal input handling.
 	switch g.page {
-	case moveLesson, browseLesson, jumpLesson, previewLesson, sortLesson:
+	case moveLesson, jumpLesson, previewLesson, sortLesson:
 		switch key {
 		case "up", "down", "shift+up", "shift+down", "pgup", "pgdown",
 			"j", "k", "g", "G", "J", "K", "end", "ctrl+n", "ctrl+p", "ctrl+u", "ctrl+d":
 		case "l", "right", "h", "left", "backspace", "home", "~":
-			if g.page != moveLesson && g.page != browseLesson {
+			if g.page != moveLesson {
 				return m, nil
 			}
 		case "p":
@@ -298,40 +261,15 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			return m, nil
 		}
-		g.practiced[g.page] = true
+		if g.page == moveLesson || g.page == jumpLesson || key == "p" || key == "." || key == "s" || key == "r" {
+			g.practiced[g.page] = true
+		}
 		if (key == "l" || key == "right") && (len(m.entries) == 0 || (!m.entries[m.cursor].IsDir() && m.entries[m.cursor].Type()&os.ModeSymlink == 0)) {
 			g.feedback = "Pick a folder or use ← to go up."
 			return m, nil
 		}
 		g.feedback = ""
 		return m.command(key)
-	case findLesson:
-		if key == "up" || key == "down" {
-			if !m.searching {
-				return m.command(key)
-			}
-			return m, nil
-		}
-		if !m.filtering {
-			if key != "/" {
-				return m, nil
-			}
-			m.filtering = true
-			return m, nil
-		}
-		if key == "/" {
-			m.filtering = false
-			return m, nil
-		}
-		if key == "backspace" || key == "ctrl+u" || k.Type == tea.KeyRunes || k.Type == tea.KeySpace {
-			g.practiced[g.page] = true
-			// Treat all printable input as a query, even shortcut characters.
-			m.guide = nil
-			next, cmd := m.key(k)
-			m = next.(model)
-			m.guide = g
-			return m, cmd
-		}
 	case treeLesson:
 		if m.mode != modeTree {
 			if key == "up" || key == "down" {

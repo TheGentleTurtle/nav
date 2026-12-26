@@ -15,11 +15,35 @@ On the first launch after setup, a small card appears over your folders. Try eit
 | → | `l` | Enter folder |
 | ← | `h` | Parent folder |
 
-The introduction covers movement, opening a folder, finding a name, and taking your shell to a destination. During practice, **Enter** advances, **Shift+Tab** goes back and **Esc** exits. When you finish, nav restores the folder and selection you started with.
+### Follow the practice folders
 
-Press **?** during practice to explore optional topics, including long lists, previews, sorting, trees, commands, bookmarks, file actions and settings. Use **↑ ↓** to highlight a topic, **→** to open it or **←** to return.
+Try `nav --guide` anywhere, even before shell setup. Press **Enter** after the movement table. The guide creates a small folder tree in memory, so it works in an empty directory too.
 
-Run `nav --guide` to revisit the introduction or try it before shell setup. Practice reads your folders without changing files, settings, bookmarks, apps, the clipboard or your shell directory. The one-time card records only that you’ve seen it in `~/.config/nav/guide-seen`.
+```text
+Practice/
+├── Enter this folder/
+│   └── ../  Go to the parent folder
+├── Find a folder by name/
+│   ├── Archive/
+│   ├── Documents/
+│   ├── Home/
+│   ├── Photos/
+│   └── Projects/
+└── More topics/
+```
+
+| Step | What to do |
+|---|---|
+| Open | Press **→** on **Enter this folder**. |
+| Return | Press **←** to go back to **Practice**. |
+| Search | Press **↓** then **→** to open **Find a folder by name**. Type `/home` to find **Home**. |
+| Choose | Press **Enter** on **Home** to finish. |
+
+The counter tracks completed actions for the current session. Open **More topics** or press **?** to try eight optional exercises in your own folders, including previews, trees and bookmarks. A checkmark shows which topics you've tried. Choose **Practice folders** to resume where you left off. **Esc** closes the picker or leaves practice.
+
+Finishing plays a short animation, then restores your original selection. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
+
+Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. Only the first-run offer writes a marker at `~/.config/nav/guide-seen`. It contains no folder names or progress.
 
 <details>
 <summary><b>Earlier version demo</b></summary>
@@ -68,7 +92,7 @@ The UI, help, setup, and diagnostics go to stderr. Only a selected directory goe
 nav             # open navigator — pick a folder and cd into it
 nav project     # jump to the bookmark named project
 nav --setup     # install/show shell wrapper setup
-nav --guide     # practice with the current folder
+nav --guide     # follow the interactive practice folders
 nav --help      # show help and keybindings
 nav --version   # print version
 nav --uninstall # remove wrapper and uninstall Homebrew formula

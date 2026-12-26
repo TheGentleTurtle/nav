@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	tourAccent = lipgloss.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
-	tourTitle  = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
-	tourSoft   = lipgloss.NewStyle().Foreground(lipgloss.Color("248"))
-	tourDone   = lipgloss.NewStyle().Foreground(lipgloss.Color("120")).Bold(true)
-	tourKey    = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("81")).Bold(true)
+	tourAccent = tuiRenderer.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
+	tourTitle  = tuiRenderer.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
+	tourSoft   = tuiRenderer.NewStyle().Foreground(lipgloss.Color("248"))
+	tourDone   = tuiRenderer.NewStyle().Foreground(lipgloss.Color("120")).Bold(true)
+	tourKey    = tuiRenderer.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("81")).Bold(true)
 )
 
 func (m model) guideWidth() int {
@@ -29,8 +29,11 @@ func (m *model) practiceHeight() int {
 	if m.guide == nil {
 		return m.height
 	}
-	if m.guide.page == moveLesson {
+	switch m.guide.page {
+	case moveLesson:
 		return max(1, m.height-len(m.movementCard(m.guide))+1)
+	case browseLesson:
+		return max(1, m.height-len(m.guide.route.card(m.width, m.height, m.guide.topicCount()))+1)
 	}
 	width := m.guideWidth()
 	if width == 0 {
@@ -59,11 +62,7 @@ func (m model) lessonRows(g *guideState, width int) []string {
 	exercise := strings.Split(ansi.Wordwrap(prompt, width, ""), "\n")
 	description := strings.Split(ansi.Wordwrap(item.description, width, ""), "\n")
 	var rows []string
-	if 1+len(description)+len(exercise) <= room {
-		if g.page <= finishLesson {
-			progress := width * int(g.page+1) / int(finishLesson+1)
-			rows = append(rows, tourAccent.Render(strings.Repeat("━", progress))+tourSoft.Render(strings.Repeat("─", width-progress)))
-		}
+	if len(description)+len(exercise) <= room {
 		for _, line := range description {
 			rows = append(rows, tourSoft.Render(line))
 		}
@@ -143,6 +142,12 @@ func (m model) guideView() string {
 	if g != nil {
 		m.config.HintLevel = "none"
 	}
+	if g != nil && g.finale.active() {
+		return m.finaleView(g)
+	}
+	if g != nil && !g.menu && g.page == browseLesson {
+		return m.practiceView(g.route.card(m.width, m.height, g.topicCount()))
+	}
 	if g == nil || (g.page == moveLesson && !g.menu) {
 		return m.practiceView(m.movementCard(g))
 	}
@@ -161,10 +166,7 @@ func (m model) guideView() string {
 		return m.topicView(g, width)
 	}
 
-	title := lessons[g.page].title
-	if g.page <= finishLesson {
-		title = fmt.Sprintf("%d / %d   %s", g.page+1, finishLesson+1, title)
-	}
+	title := columns(lessons[g.page].title, fmt.Sprintf("%d/%d topics", g.topicCount(), extraTopics), width)
 	footer := tourKey.Render(" "+guideNext(g.page)+" ") + "  " + tourSoft.Render("⇧Tab Back   ? Topics   Esc Exit")
 	if width < 47 {
 		footer = tourTitle.Render(guideNext(g.page) + "  ? More  Esc Exit")
@@ -176,8 +178,8 @@ func (m model) guideView() string {
 }
 
 func guideNext(page lesson) string {
-	if page == finishLesson || page == lesson(len(lessons)-1) {
-		return "Enter Done"
+	if page == lesson(len(lessons)-1) {
+		return "Enter Return"
 	}
 	return "Enter Next"
 }
@@ -186,7 +188,7 @@ func (m model) topicView(g *guideState, width int) string {
 	width = min(width, 34)
 	room := min(len(lessons), m.height-4)
 	start := max(0, min(g.focus-room/2, len(lessons)-room))
-	rows := []string{tourAccent.Render("Choose a topic")}
+	rows := []string{tourAccent.Render(columns("Choose a topic", fmt.Sprintf("%d/%d tried", g.topicCount(), extraTopics), width))}
 	for i := start; i < start+room; i++ {
 		if lesson(i) == jumpLesson && m.height >= len(lessons)+5 {
 			rows = append(rows, tourSoft.Render("── More topics "+strings.Repeat("─", width-15)))
@@ -198,11 +200,11 @@ func (m model) topicView(g *guideState, width int) string {
 		if i == g.focus {
 			mark, style = "› ", tourAccent
 		}
-		label := "   "
-		if lesson(i) <= finishLesson {
-			label = fmt.Sprintf("%d  ", i+1)
+		label := mark + lessons[i].title + "/"
+		if lesson(i) == browseLesson {
+			label = columns(label, g.route.progress(), width)
 		}
-		rows = append(rows, style.Render(mark+label+lessons[i].title))
+		rows = append(rows, style.Render(label))
 	}
 	rows = append(rows, tourTitle.Render("↑↓ Move   → Open   ← Back"))
 	card := guideBox(rows, width)
