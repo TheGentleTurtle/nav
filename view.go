@@ -359,12 +359,16 @@ func (m model) View() string {
 	return m.directoryView(nil)
 }
 
+func homePath(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && (path == home || strings.HasPrefix(path, home+"/")) {
+		return "~" + path[len(home):]
+	}
+	return path
+}
+
 // Practice replaces only the keyboard hint in the normal status bar.
 func (m model) directoryView(practice *guideState) string {
-	path := m.cwd
-	if home, err := os.UserHomeDir(); err == nil && (path == home || strings.HasPrefix(path, home+"/")) {
-		path = "~" + path[len(home):]
-	}
+	path := homePath(m.cwd)
 	fullWidth := m.width
 	left := 0
 	split := m.splitView()
@@ -415,7 +419,11 @@ func (m model) directoryView(practice *guideState) string {
 		m.width = fullWidth
 		m.composePanes(lines, vh, left, center)
 	}
-	hint := m.hint("", "/ find  : commands  ? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  t tree  s sort  . hidden  , settings  ? help  q quit")
+	actions := ""
+	if m.width >= 76 && m.shortcuts["n"] == "" && m.shortcuts["N"] == "" {
+		actions = "n new folder  N rename  "
+	}
+	hint := m.hint("", "/ find  : commands  "+actions+"? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  "+actions+"t tree  s sort  . hidden  , settings  ? help  q quit")
 	if m.filtering || m.filter != "" {
 		prompt := "/ " + display(m.filter)
 		if m.filtering {

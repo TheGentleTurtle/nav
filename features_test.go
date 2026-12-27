@@ -97,7 +97,10 @@ func TestPaletteGolden(t *testing.T) {
 	special(&m, tea.KeyCtrlK)
 	press(&m, "preview")
 	got := ansi.Strip(m.View())
-	want := "Commands  / preview▏\n> Toggle preview pane" + strings.Repeat(" ", 24) + "p\n\n↑↓ move  ·  Enter run  ·  Esc cancel"
+	want := "   nav   /  Commands                   1 / 1\n" +
+		"  › preview▏\n" +
+		"  › Toggle preview pane                    p\n" +
+		"  ↑↓ Move    Enter Run             Esc Close"
 	if got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
@@ -279,5 +282,83 @@ func TestColonPalette(t *testing.T) {
 	press(&m, "/:")
 	if m.filter != ":" || m.panel.kind != closed {
 		t.Fatal("colon intercepted during search")
+	}
+}
+
+func TestMenuGroupsSearchAndScroll(t *testing.T) {
+	m := fixture(t)
+	press(&m, ":")
+	for _, text := range []string{"Files & folders", "New folder", "Rename file or folder", "Actions", "Search commands"} {
+		if !strings.Contains(ansi.Strip(m.View()), text) {
+			t.Fatalf("missing %q in %s", text, m.View())
+		}
+	}
+	for _, size := range [][2]int{{1, 1}, {12, 2}, {33, 5}, {44, 12}, {80, 24}, {125, 50}} {
+		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, item := range m.panel.items {
+			checkPanelBounds(t, m)
+			if m.width >= 44 && !strings.Contains(ansi.Strip(m.View()), "› "+item.label) {
+				t.Fatalf("lost selection %q\n%s", item.label, m.View())
+			}
+			special(&m, tea.KeyDown)
+		}
+	}
+	for _, query := range []string{"new", "new folder", "mkdir", "create", "create folder", "rename"} {
+		press(&m, query)
+		view := ansi.Strip(m.View())
+		if strings.Contains(view, "Files & folders") || strings.Contains(view, "Actions") {
+			t.Fatal(view)
+		}
+		special(&m, tea.KeyEnter)
+		if m.panel.kind != editName || (m.panel.edit.source != nil) != (query == "rename") {
+			t.Fatal(query, view)
+		}
+		special(&m, tea.KeyEsc)
+		press(&m, ":")
+	}
+}
+
+func TestNameShortcutCompatibility(t *testing.T) {
+	m := fixture(t)
+	check(t, replaceFile(dataPath("keys.json"), nil, []byte(`{"n":"p","N":":","x":"n","X":"N"}`)))
+	keys, err := loadShortcuts()
+	check(t, err)
+	m.shortcuts = keys
+	press(&m, "nN")
+	if !m.preview || m.panel.kind != palette {
+		t.Fatal("lost old shortcuts")
+	}
+	press(&m, "rename")
+	special(&m, tea.KeyEnter)
+	if m.panel.edit.source == nil {
+		t.Fatal("shortcut intercepted palette action", m.View())
+	}
+	special(&m, tea.KeyEsc)
+	press(&m, "x")
+	if m.panel.kind != editName || m.panel.edit.source != nil {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyEsc)
+	press(&m, "X")
+	if m.panel.edit.source == nil {
+		t.Fatal(m.View())
+	}
+}
+
+func TestNameCommandsStayInBrowser(t *testing.T) {
+	m := fixture(t)
+	for _, mode := range []viewMode{modeTree, modeSettings, modeHelp} {
+		for _, item := range panelChoices(mode) {
+			if item.key == "n" || item.key == "N" {
+				t.Fatal(mode, item)
+			}
+		}
+	}
+	next, _ := m.startGuide(commandsLesson)
+	m = next.(model)
+	press(&m, ":rename")
+	special(&m, tea.KeyEnter)
+	if m.panel.kind == editName || m.selected != "" {
+		t.Fatal("practice dispatched a filesystem action")
 	}
 }

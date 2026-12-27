@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.6"
+const version = "1.6.0"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -77,6 +77,8 @@ Navigation:
   ~                    Jump to home directory
 
 Action:
+  n                    Create a folder here
+  N (Shift+n)          Rename the selected file or folder
   enter                cd (folder = into; file = current dir)
   space                cd into current directory (ignore cursor)
   o                    Open in default app

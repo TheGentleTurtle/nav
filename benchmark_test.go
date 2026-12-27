@@ -89,3 +89,15 @@ func BenchmarkPreviewFrame(b *testing.B) {
 		_ = m.View()
 	}
 }
+
+func BenchmarkCommandMenu(b *testing.B) {
+	initStyles()
+	for _, query := range []string{"", "copy"} {
+		m := model{width: 80, height: 24, panel: panel{kind: palette, items: commands, input: query}}
+		b.Run("query="+query, func(b *testing.B) {
+			for b.Loop() {
+				_ = m.View()
+			}
+		})
+	}
+}

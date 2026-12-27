@@ -27,6 +27,7 @@ const (
 	confirmReplace
 	confirmDelete
 	uninstallHelp
+	editName
 )
 
 type panel struct {
@@ -35,21 +36,47 @@ type panel struct {
 	cursor int
 	marks  bookmarks
 	items  []choice
+	edit   nameEdit
 }
 
 type choice struct{ label, key string }
 
-var commands = []choice{
-	{"Browse bookmarks", "b"}, {"Save named bookmark", "M"}, {"Set quick bookmark", "m"}, {"Jump to quick bookmark", "'"},
-	{"Toggle preview pane", "p"}, {"Find in directory", "/"}, {"Toggle hidden files", "."}, {"Cycle sort order", "s"}, {"Refresh directory", "r"},
-	{"Copy absolute path", "c"}, {"Copy filename", "filename"}, {"Copy relative path", "relative"}, {"Copy shell-quoted path", "quoted"},
-	{"Open in default app", "o"}, {"Reveal in Finder", "R"}, {"Show directory tree", "t"},
-	{"Go to home directory", "~"}, {"Go to parent directory", "h"}, {"Enter folder", "l"},
-	{"First entry", "g"}, {"Last entry", "G"}, {"Page up", "pgup"}, {"Page down", "pgdown"},
-	{"Move up", "k"}, {"Move down", "j"}, {"Move up ten rows", "K"}, {"Move down ten rows", "J"},
-	{"Select highlighted entry", "enter"}, {"Select current directory", " "},
-	{"Settings", ","}, {"Keyboard help", "?"}, {"Quit without selection", "q"},
+var browserGroups = []struct {
+	title string
+	items []choice
+}{
+	{"Files & folders", []choice{
+		{"New folder", "n"}, {"Rename file or folder", "N"}, {"Enter folder", "l"},
+		{"Go to parent directory", "h"}, {"Go to home directory", "~"},
+	}},
+	{"Actions", []choice{
+		{"Copy absolute path", "c"}, {"Copy filename", "filename"}, {"Copy relative path", "relative"}, {"Copy shell-quoted path", "quoted"},
+		{"Open in default app", "o"}, {"Reveal in Finder", "R"},
+	}},
+	{"View", []choice{
+		{"Find in directory", "/"}, {"Toggle preview pane", "p"}, {"Show directory tree", "t"},
+		{"Toggle hidden files", "."}, {"Cycle sort order", "s"}, {"Refresh directory", "r"},
+	}},
+	{"Bookmarks", []choice{
+		{"Browse bookmarks", "b"}, {"Save named bookmark", "M"}, {"Set quick bookmark", "m"}, {"Jump to quick bookmark", "'"},
+	}},
+	{"Navigation", []choice{
+		{"Select highlighted entry", "enter"}, {"Select current directory", " "},
+		{"First entry", "g"}, {"Last entry", "G"}, {"Page up", "pgup"}, {"Page down", "pgdown"},
+		{"Move up", "k"}, {"Move down", "j"}, {"Move up ten rows", "K"}, {"Move down ten rows", "J"},
+	}},
+	{"System", []choice{
+		{"Settings", ","}, {"Keyboard help", "?"}, {"Quit without selection", "q"},
+	}},
 }
+
+var commands = func() []choice {
+	var items []choice
+	for _, group := range browserGroups {
+		items = append(items, group.items...)
+	}
+	return items
+}()
 
 var treeCommands = []choice{
 	{"Increase depth", "right"}, {"Decrease depth", "left"}, {"Toggle files", "f"}, {"Toggle hidden files", "."},
@@ -73,7 +100,7 @@ func panelChoices(mode viewMode) []choice {
 	return commands
 }
 
-// Extra single-key shortcuts cannot override a built-in key or text input.
+// Keep existing aliases on n and N. The palette always dispatches by ID.
 func loadShortcuts() (map[string]string, error) {
 	raw, err := readRegular(dataPath("keys.json"))
 	if err != nil || raw == nil {
@@ -87,7 +114,7 @@ func loadShortcuts() (map[string]string, error) {
 		r, n := utf8.DecodeRuneInString(key)
 		valid := target == ":" || target == "!"
 		for _, c := range commands {
-			if key == ":" || key == c.key {
+			if key == ":" || (key == c.key && key != "n" && key != "N") {
 				return nil, fmt.Errorf("shortcut %q is already used", key)
 			}
 			if target == c.key {
@@ -133,6 +160,12 @@ func (p panel) choices() []choice {
 	labels := make([]string, len(items))
 	for i, item := range items {
 		labels[i] = item.label
+		if p.kind == palette && item.key == "n" && len(p.input) >= 2 {
+			query := strings.ToLower(p.input)
+			if strings.HasPrefix("mkdir", query) || strings.HasPrefix("create folder", query) {
+				labels[i] = p.input
+			}
+		}
 	}
 	var found []choice
 	for _, hit := range fuzzy.Find(p.input, labels) {
@@ -143,6 +176,9 @@ func (p panel) choices() []choice {
 
 func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	p := &m.panel
+	if p.kind == editName {
+		return m.nameKey(k)
+	}
 	key := k.String()
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
 		key = "text"
@@ -352,59 +388,30 @@ func (m model) panelView() string {
 			hint = "Enter save  ·  Esc cancel"
 		}
 		lines = []string{pathStyle.Render(tail(display(m.cwd), w)), searchInput.Render(prompt)}
-	default:
-		title := "Commands"
-		hint = "↑↓ move  ·  Enter run  ·  Esc cancel"
-		if p.kind == bookmarkList {
-			title = "Bookmarks"
-			hint = "Enter jump  ·  Ctrl+D remove  ·  Esc cancel"
-		}
-		lines = append(lines, searchInput.Render(title+"  / "+display(p.input)+"▏"))
-		items := p.choices()
-		vh := max(1, m.height-2)
-		start := max(0, min(p.cursor-vh/2, len(items)-vh))
-		for i := start; i < min(len(items), start+vh); i++ {
-			item := items[i]
-			right := ""
-			if p.kind == palette {
-				right = commandHint(item.key)
-			}
-			label := columns(item.label, dimStyle.Render(right), w-2)
-			if p.cursor == i {
-				lines = append(lines, "> "+pathStyle.Render(label))
-			} else {
-				lines = append(lines, "  "+label)
-			}
-		}
-		if len(items) == 0 {
-			empty := "No matches"
-			if p.kind == bookmarkList && len(p.marks) == 0 {
-				empty = "No bookmarks yet · Esc then M to save"
-			}
-			lines = append(lines, empty)
-		}
+	case palette, bookmarkList:
+		return m.menuView()
+	case editName:
+		return m.nameView()
 	}
 	if m.err != "" {
 		hint = "! " + display(m.err)
 	}
-	if p.kind != palette && p.kind != bookmarkList {
-		// Keep the directory visible while prompting, including both paths
-		// before an overwrite. Never interpret Enter as confirmation.
-		m.panel = panel{}
-		h := m.height
-		m.height -= len(lines) + 1
-		if m.height > 0 {
-			m.fixOffset()
-			lines = append(strings.Split(m.View(), "\n"), lines...)
-		}
-		lines = append(lines, searchInput.Render(hint))
-		return frame(strings.Join(lines[max(0, len(lines)-h):], "\n"), w, h)
+	return m.bottomPanel(lines, searchInput.Render(hint))
+}
+
+// Replace the status bar while keeping the selected entry in view.
+func (m model) bottomPanel(lines []string, footer string) string {
+	m.panel = panel{}
+	m.err, m.flash = "", ""
+	h := m.height
+	m.height -= len(lines)
+	if m.height > 1 {
+		m.fixOffset()
+		above := strings.Split(m.View(), "\n")
+		lines = append(above[:min(len(above), m.height-1)], lines...)
 	}
-	for len(lines) < m.height-1 {
-		lines = append(lines, "")
-	}
-	lines = append(lines, dimStyle.Render(hint))
-	return frame(strings.Join(lines[max(0, len(lines)-m.height):], "\n"), w, m.height)
+	lines = append(lines, footer)
+	return frame(strings.Join(lines[max(0, len(lines)-h):], "\n"), m.width, h)
 }
 
 func copyValue(key, path, cwd string) string {

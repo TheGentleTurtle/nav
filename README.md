@@ -140,15 +140,28 @@ Only explicitly saved bookmarks persist, in `~/.config/nav/bookmarks.json`. Path
 
 ## Commands and preview
 
-Press `:` (or `Ctrl+K`), type a few letters like `copy`, then use `↑` `↓` and Enter. Esc returns to the previous view. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
+Press `:` (or `Ctrl+K`) to browse commands by category. Type a few letters like `copy` to see ranked matches. Use `↑` `↓` and Enter to run a command, Ctrl+U to clear the search, or Esc to return. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
 
 Press **p** to try the preview for this session. At 72 columns and six rows it shows folder contents or the first 16 KiB of text beside the list. At 118 columns it also shows the parent. Shrinking the window hides panes automatically. The preview skips binary content and shows symlink destinations as text. Large directory previews sample the first 1,000 entries and show up to 200 names. Press **p** again to turn it off.
+
+## Create a folder or rename an item
+
+- **`n` creates a folder** in the directory shown at the top. Type its name and press Enter. You can also search Commands for `new folder`, `mkdir` or `create`.
+- **`N` (Shift+n) renames the highlighted file or folder**. For example, highlight `Brief.md`, press `N`, type `Overview`, then press Enter to get `Overview.md`. For folders and names like `.env`, typing replaces the whole name.
+
+Use `←` or `→` to edit the existing name. Ctrl+A selects everything including the extension. Ctrl+U clears the field. Esc cancels. While typing a directory search, press Tab first to browse its results.
+
+Enter saves the name and highlights the result. Press `→` to browse a new folder or Enter again to take your shell there. A search stays active if the new name matches. A leading dot reveals hidden entries for this session.
+
+Use a single name. Spaces and Unicode are welcome. Existing items are never replaced. If a name is taken, edit the draft and retry. Rename supports regular files and folders on macOS and Linux filesystems with exclusive rename support. It skips symbolic links and special files. Saved bookmarks still point to their original paths.
 
 ## Keys
 
 | Key | Action |
 |-----|--------|
 | `:` | Search commands |
+| `n` | Create a folder here |
+| `N` (Shift+n) | Rename the highlighted file or folder |
 | `p` | Toggle preview |
 | `m` + letter / `M` | Save current folder with a quick key / a name |
 | `'` + letter / `b` | Jump to a quick bookmark / browse bookmarks |
@@ -209,7 +222,7 @@ Depth 0 lists immediate children. Pressing `←` at 0 selects unlimited depth. U
 
 Press `,` to open settings. Use Space to toggle or cycle, `S` to save, or Esc to cancel. Confirm the prompt with `y`. Settings live in `~/.config/nav/config.json`. Invalid JSON falls back to defaults and must be repaired before saving. Unknown fields survive a save.
 
-To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{"v":"p","a":"b","x":"filename"}`. This binds `v` to preview, `a` to bookmarks and `x` to copying the filename. Use unused single characters and browser command keys, or `filename`, `relative` and `quoted` for alternate copy actions. Restart nav to reload. Built-in shortcuts and text entry stay intact.
+To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{"v":"p","a":"b","x":"filename"}`. This binds `v` to preview, `a` to bookmarks and `x` to copying the filename. Use unused single characters and browser command keys, or `filename`, `relative` and `quoted` for alternate copy actions. Restart nav to reload. Existing custom bindings for `n` and `N` take priority. You can still use `:` to find New folder and Rename.
 
 **Display**
 - Show hidden files (default)

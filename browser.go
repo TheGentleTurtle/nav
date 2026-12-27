@@ -243,6 +243,7 @@ type listing struct {
 	candidates   []os.DirEntry
 	job          context.Context
 	path         string
+	query        string
 	all, visible []os.DirEntry
 	hits         [][]int
 	err          error
@@ -273,7 +274,7 @@ func (m model) scan(path string) tea.Cmd {
 			all, err = loadDir(ctx, path, hidden, mode, folders)
 		}
 		visible, hits, candidates := filterSnapshot(ctx, all, query)
-		return listing{job: ctx, path: path, all: all, visible: visible, hits: hits, err: err, stamp: stamp, candidates: candidates}
+		return listing{job: ctx, path: path, query: query, all: all, visible: visible, hits: hits, err: err, stamp: stamp, candidates: candidates}
 	}
 }
 
@@ -384,6 +385,8 @@ func action(message string, fn func() error) tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch v := msg.(type) {
+	case nameResult:
+		return m.finishName(v)
 	case finaleTick:
 		return m.updateFinale(v)
 	case finaleListing:
@@ -402,7 +405,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.details()
 		}
 		m.treeScroll = min(m.treeScroll, m.treeMaxScroll())
-		m.helpScroll = min(m.helpScroll, max(0, len(renderedHelpLines())-max(1, m.height-2)))
+		m.helpScroll = min(m.helpScroll, max(0, len(m.renderedHelpLines())-max(1, m.height-2)))
 	case listing:
 		if m.job == nil || m.job != v.job {
 			return m, nil
@@ -424,8 +427,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.parent = snapshot{}
 			m.parentFocus = -1
-			if v.path != m.cwd {
-				m.filter = ""
+			if v.path != m.cwd || v.query != m.filter {
+				m.filter = v.query
 				m.filtering = false
 				m.anchor = ""
 			}
@@ -703,6 +706,8 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case ":":
 		return m.openPanel(palette)
+	case "n", "N":
+		return m.startName(key == "N")
 	case "m":
 		return m.openPanel(quickSave)
 	case "M":
