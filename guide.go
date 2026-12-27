@@ -33,13 +33,13 @@ var lessons = [...]lessonCard{
 	browseLesson: {title: "Practice folders"},
 	jumpLesson: {
 		"Move through long lists",
-		"Shift+↑ or Shift+↓ jumps ten rows. PgUp and PgDn move a screen at a time. Use g for the first row and G for the last.",
-		"Try Shift+↓, then g to return to the top.",
+		"Shift+↑ and Shift+↓ jump ten rows. PgUp and PgDn move a screen at a time.",
+		"Press Shift+↓ to jump down, then g to return to the top.",
 	},
 	previewLesson: {
 		"Preview an item",
-		"Preview text or folder contents beside the list. Press p again to hide the preview.",
-		"Press p, then use ↑ ↓ to preview different items.",
+		"A preview shows text or folder contents beside the list.",
+		"Press p to open the preview pane.",
 	},
 	sortLesson: {
 		"Sort and show hidden files",
@@ -53,13 +53,13 @@ var lessons = [...]lessonCard{
 	},
 	commandsLesson: {
 		"Find a command",
-		"Search for an action by name. Each screen has its own commands. Outside practice, Enter runs the highlighted one.",
-		"Type :copy and use ↑ ↓ to see the choices.",
+		"The command palette lets you find actions by name. It shows the commands available on this screen.",
+		"Press : to open the command palette.",
 	},
 	marksLesson: {
 		"Remember a folder",
-		"Press m then p to bookmark this folder. Jump back with 'p. For a longer name, press M and type project. In your shell, nav project goes straight there.",
-		"Try m then p, or M and a name. Nothing is saved.",
+		"A bookmark saves the current folder under a shortcut. Practice bookmarks disappear when you leave.",
+		"Press m to assign a letter, or M to give the folder a name.",
 	},
 	actionsLesson: {
 		"Copy a path or open a file",
@@ -68,16 +68,48 @@ var lessons = [...]lessonCard{
 	},
 	settingsLesson: {
 		"Try a setting",
-		"Use ↑ ↓ to pick a setting and ← → to change it. Outside practice, S asks to save and Esc cancels.",
-		"Press , then try ↓ and →. Changes here are temporary.",
+		"Settings control how nav looks and behaves. Changes here are temporary.",
+		"Press , to open settings.",
 	},
 }
 
 func (m model) currentLesson(g *guideState) lessonCard {
 	card := lessons[g.page]
-	if g.page == treeLesson && m.mode == modeTree {
-		card.description = "Press f for folders only, i to toggle ignored names, . for hidden names and m for Markdown. Outside practice, c copies and S saves."
-		card.exercise = "→ adds a level. ← removes one. Scroll with ↑ ↓."
+	switch {
+	case g.page == previewLesson && m.preview:
+		card.exercise = "Move with ↑ ↓ to preview another item. Press p to close."
+	case g.page == treeLesson && m.mode == modeTree:
+		card.description = "The tree shows folders inside folders. Press f for folders only or m to switch to Markdown."
+		card.exercise = "Press → to add a level, ← to remove one. Scroll with ↑ ↓."
+	case g.page == commandsLesson && m.panel.kind == palette:
+		card.description = "In nav, Enter runs a command. In practice it moves to the next lesson."
+		card.exercise = "Type copy to find the commands that copy text."
+		if m.panel.input != "" {
+			card.exercise = "Press ↑ or ↓ to highlight a command."
+			items := m.panel.choices()
+			if len(items) == 0 {
+				card.exercise = "No matches. Press Ctrl+U to clear, then type copy."
+			} else if m.panel.cursor < len(items) {
+				switch items[m.panel.cursor].key {
+				case "c":
+					card.description = "An absolute path starts at the root and works from any folder."
+				case "filename":
+					card.description = "Copy filename gives you just the name, without its parent folders."
+				case "relative":
+					card.description = "A relative path starts in the folder you are browsing."
+				case "quoted":
+					card.description = "A shell-quoted path keeps spaces and punctuation together when pasted into a command."
+				}
+			}
+		}
+	case g.page == marksLesson && m.panel.kind == quickSave:
+		card.exercise = "Press p to use that letter. In nav, 'p jumps back here."
+	case g.page == marksLesson && m.panel.kind == namedSave:
+		card.description = "A named bookmark works from your shell. For example, nav project jumps to the folder saved as project."
+		card.exercise = "Type project to try a name."
+	case g.page == settingsLesson && m.mode == modeSettings:
+		card.description = "In nav, S asks to save changes and Esc cancels them."
+		card.exercise = "Use ↑ ↓ to pick a setting, then ← → to change it."
 	}
 	return card
 }
@@ -87,6 +119,7 @@ func (m model) currentLesson(g *guideState) lessonCard {
 type guideState struct {
 	original   *model
 	route      practiceRoute
+	moveCursor int
 	finale     guideFinale
 	page       lesson
 	menu       bool
@@ -129,8 +162,8 @@ func (m model) startGuide(page lesson) (tea.Model, tea.Cmd) {
 	m.narrowedQuery, m.narrowed = "", nil
 	m.err, m.flash = "", ""
 	m.fixOffset()
-	cmd := m.details()
-	return m, cmd
+	m.detailID++ // ignore any outstanding request from the live listing
+	return m, nil
 }
 
 func (m model) exitGuide() (tea.Model, tea.Cmd) {
@@ -173,6 +206,14 @@ func (m model) lessonAt(page lesson) (tea.Model, tea.Cmd) {
 	m.entries, m.matchIndices = m.allEntries, nil
 	m.err = ""
 	m.fixOffset()
+	if page <= browseLesson {
+		m.detailID++
+		return m, nil
+	}
+	if m.guide.standalone && m.stamp == nil {
+		cmd := m.navigate(m.cwd)
+		return m, cmd
+	}
 	cmd := m.details()
 	return m, cmd
 }
@@ -185,9 +226,6 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if g.finale.active() {
 		return m.exitGuide()
-	}
-	if m.loading && g.standalone && m.stamp == nil && key != "esc" {
-		return m, nil
 	}
 	// A burst of typed letters such as "enter" is text, never a special key.
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
@@ -216,6 +254,9 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		g.focus = int(g.page)
 		return m, nil
 	}
+	if g.page == moveLesson {
+		return m.movementKey(key, k)
+	}
 	if g.page == browseLesson {
 		return m.routeKey(k)
 	}
@@ -242,14 +283,10 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.err = ""
 	// A practice key can never fall through into normal input handling.
 	switch g.page {
-	case moveLesson, jumpLesson, previewLesson, sortLesson:
+	case jumpLesson, previewLesson, sortLesson:
 		switch key {
 		case "up", "down", "shift+up", "shift+down", "pgup", "pgdown",
 			"j", "k", "g", "G", "J", "K", "end", "ctrl+n", "ctrl+p", "ctrl+u", "ctrl+d":
-		case "l", "right", "h", "left", "backspace", "home", "~":
-			if g.page != moveLesson {
-				return m, nil
-			}
 		case "p":
 			if g.page != previewLesson {
 				return m, nil
@@ -261,12 +298,8 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			return m, nil
 		}
-		if g.page == moveLesson || g.page == jumpLesson || key == "p" || key == "." || key == "s" || key == "r" {
+		if g.page == jumpLesson || key == "p" || key == "." || key == "s" || key == "r" {
 			g.practiced[g.page] = true
-		}
-		if (key == "l" || key == "right") && (len(m.entries) == 0 || (!m.entries[m.cursor].IsDir() && m.entries[m.cursor].Type()&os.ModeSymlink == 0)) {
-			g.feedback = "Pick a folder or use ← to go up."
-			return m, nil
 		}
 		g.feedback = ""
 		return m.command(key)
@@ -317,8 +350,10 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.panel.kind == closed {
 			switch key {
 			case "m":
+				g.feedback = ""
 				m.panel.kind = quickSave
 			case "M":
+				g.feedback = ""
 				m.panel.kind = namedSave
 			case "b":
 				g.feedback = "In nav, ↑ ↓ picks a bookmark. Ctrl+D asks to remove it."
@@ -339,6 +374,7 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 					m.panel.input += string(r)
 				}
 			}
+			g.feedback = ""
 			if m.panel.input != "" {
 				g.feedback = "Your shell shortcut would be nav " + m.panel.input
 			}

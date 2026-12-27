@@ -14,13 +14,14 @@ const (
 	stepWrapper setupStep = iota
 	stepShowManual
 	stepNerdFont
+	stepTutorial
 )
 
 type setupFlowModel struct {
 	width, height int
 	step          setupStep
 	cursor        int
-	cancelled     bool
+	stopped       bool
 	manual        bool
 	nerdFont      bool
 	wrapperMsg    string
@@ -31,7 +32,7 @@ type setupFlowModel struct {
 func (m setupFlowModel) Init() tea.Cmd { return nil }
 
 func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m.cancelled || m.err != nil {
+	if m.stopped || m.err != nil {
 		return m, tea.Quit
 	}
 	if m.practice != nil {
@@ -50,24 +51,22 @@ func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch key.String() {
 	case "q", "ctrl+c", "esc":
-		m.cancelled = true
+		m.stopped = true
 		return m, tea.Quit
 	case "k", "up", "j", "down":
 		if m.step != stepShowManual {
 			m.cursor = 1 - m.cursor
 		}
 	case "y", "Y", "n", "N":
-		if m.step == stepNerdFont {
-			m.nerdFont = key.String() == "y" || key.String() == "Y"
-			return m.finish()
+		if m.step == stepNerdFont || m.step == stepTutorial {
+			return m.choose(key.String() == "y" || key.String() == "Y")
 		}
 	case " ", "enter":
 		if key.Type != tea.KeyEnter && m.step != stepShowManual {
 			return m, nil
 		}
-		if m.step == stepNerdFont {
-			m.nerdFont = m.cursor == 0
-			return m.finish()
+		if m.step == stepNerdFont || m.step == stepTutorial {
+			return m.choose(m.cursor == 0)
 		}
 		if m.step == stepWrapper && m.cursor == 1 {
 			m.manual, m.step = true, stepShowManual
@@ -81,9 +80,21 @@ func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// Keep the same terminal session and window size as setup. A previous
-// installation may have left a guide-seen marker, so start practice directly.
-func (m setupFlowModel) finish() (tea.Model, tea.Cmd) {
+// The icon choice saves setup. The tutorial is optional, so skipping
+// it (including with Esc) must still print the shell instructions.
+func (m setupFlowModel) choose(yes bool) (tea.Model, tea.Cmd) {
+	if m.step == stepTutorial {
+		if !yes {
+			m.stopped = true
+			return m, tea.Quit
+		}
+		guide := standaloneGuide()
+		guide.width, guide.height = m.width, m.height
+		m.practice = guide
+		return m, guide.Init()
+	}
+
+	m.nerdFont = yes
 	cfg := loadConfig()
 	cfg.NerdFont = m.nerdFont
 	settings, err := planConfig(cfg)
@@ -101,10 +112,8 @@ func (m setupFlowModel) finish() (tea.Model, tea.Cmd) {
 		m.err = fmt.Errorf("could not save icon preference: %w", err)
 		return m, tea.Quit
 	}
-	guide := standaloneGuide()
-	guide.width, guide.height = m.width, m.height
-	m.practice = guide
-	return m, guide.Init()
+	m.step, m.cursor = stepTutorial, 0
+	return m, nil
 }
 
 func detectShell() string { return filepath.Base(os.Getenv("SHELL")) }
@@ -148,11 +157,11 @@ func runSetup() {
 		fmt.Fprintln(os.Stderr, display(flow.err.Error()))
 		os.Exit(1)
 	}
-	if flow.practice == nil {
-		return // cancelled before saving
+	if flow.step != stepTutorial {
+		return // stopped before saving
 	}
 	if err := markGuideSeen(); err != nil {
-		fmt.Fprintln(os.Stderr, "Could not remember guide dismissal:", display(err.Error()))
+		fmt.Fprintln(os.Stderr, "Could not remember tutorial choice:", display(err.Error()))
 	}
 	flow.printSummary()
 }

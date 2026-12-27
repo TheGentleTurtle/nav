@@ -73,13 +73,9 @@ func (m model) lessonRows(g *guideState, width int) []string {
 	return padGuideRows(rows, m.height)
 }
 
-// The first-run prompt and the first page of --guide are the same reference.
-// Keep a few rows of the user's directory visible even in a short terminal.
+// Keep the virtual listing visible above the reference table.
 func (m model) movementCard(g *guideState) []string {
-	footer := "Tab Practice    Esc Dismiss"
-	if g != nil {
-		footer = "Enter Next    Esc Exit"
-	}
+	footer := "Enter Next    Esc Exit"
 	if m.height < 6 {
 		return []string{"↑ k Up    ↓ j Down", "← h Out   → l In", footer}
 	}
@@ -102,21 +98,15 @@ func (m model) movementCard(g *guideState) []string {
 		}
 		rows = append(rows, tourTitle.Render(row("  "+key.arrow, " "+key.vim, key.action)))
 	}
-	if m.height >= 11 {
-		hint := ""
-		if g != nil {
-			hint = g.feedback
+	if m.height >= 10 {
+		hint := g.feedback
+		if hint == "" {
+			hint = "Try ↓ to move the highlight."
 		}
-		if m.err != "" {
-			hint = display(m.err)
-		}
-		rows = append(rows, tourSoft.Render(hint))
+		rows = append(rows, tourAccent.Render(hint))
 	}
 	if m.width < 27 {
-		footer = "Tab Try  Esc Skip"
-		if g != nil {
-			footer = "Enter Next  Esc Exit"
-		}
+		footer = "Enter Next  Esc Exit"
 	}
 	rows = append(rows, tourSoft.Render(footer))
 	if m.height < 12 || m.width < 32 {
@@ -139,20 +129,26 @@ func (m model) guideView() string {
 	g := m.guide
 	m.guide = nil
 	m.offerGuide = false
-	if g != nil {
-		m.config.HintLevel = "none"
+	if g == nil {
+		// A manually installed wrapper may bypass setup. Keep real
+		// selection behavior here and teach movement only after opt-in.
+		return m.practiceView([]string{tourAccent.Render("Tab Practice  Esc Dismiss")})
 	}
-	if g != nil && g.finale.active() {
+	m.config.HintLevel = "none"
+	if g.finale.active() {
 		return m.finaleView(g)
 	}
-	if g != nil && g.page == browseLesson {
+	switch g.page {
+	case moveLesson:
+		m = practiceRoute{cursor: g.moveCursor}.browser(&m)
+		if !g.menu {
+			return m.practiceView(m.movementCard(g))
+		}
+	case browseLesson:
 		m = g.route.browser(&m)
 		if !g.menu {
 			return m.directoryView(g)
 		}
-	}
-	if g == nil || (g.page == moveLesson && !g.menu) {
-		return m.practiceView(m.movementCard(g))
 	}
 	width := m.guideWidth()
 	if width == 0 {

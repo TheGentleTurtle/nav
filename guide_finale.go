@@ -195,6 +195,8 @@ func (m model) finaleView(g *guideState) string {
 			under = *g.original
 			under.width, under.height = m.width, m.height
 			under.fixOffset()
+		} else if g.standalone {
+			under = g.route.browser(&m)
 		}
 		n := min(m.height, int((t-revealStart)*time.Duration(m.height)/(finaleDuration-revealStart)))
 		copy(lines[:n], strings.Split(under.View(), "\n"))

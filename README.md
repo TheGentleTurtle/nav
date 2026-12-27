@@ -6,7 +6,7 @@ Browse folders with the keyboard and press Enter to take your shell there. Press
 
 ## First time using nav?
 
-When you save [shell setup](#shell-setup), the guide opens immediately over your folders, even after a reinstall. Try the arrow keys or their Vim equivalents. Press **Enter** to start the practice folders or **Esc** to skip. Replay it anytime with `nav --guide`.
+The last page of [shell setup](#shell-setup) asks whether you want a tutorial. Choose **Yes** to try the keys in a virtual folder or **No** to finish setup. Replay it anytime with `nav --guide`.
 
 | Arrow | Vim | Action |
 |:-----:|:---:|--------|
@@ -17,7 +17,7 @@ When you save [shell setup](#shell-setup), the guide opens immediately over your
 
 ### Follow the practice folders
 
-Try `nav --guide` anywhere, even before shell setup. Press **Enter** after the movement table. You’ll see `~/Practice` in the regular nav view, with your usual cursor, icons and search bar. Instructions and progress appear on the bottom line. The folders exist only in memory. Even if you already have a folder named `~/Practice`, the exercise leaves it alone.
+Try `nav --guide` anywhere, even before shell setup. The arrow table opens inside `~/Practice`. Press **↓** to move the highlight and **↑** to move it back. Press **Enter** to continue or **→** to open the first practice folder directly. Instructions and progress appear on the bottom line. The folders exist only in memory. Even if you already have a folder named `~/Practice`, the exercise leaves it alone.
 
 ```text
 Practice/
@@ -37,7 +37,7 @@ Practice/
 | Open | Press **→** on **Enter this folder**. |
 | Return | Press **←** to go back to **Practice**. |
 | Search | Press **↓** then **→** to open **Find a folder by name**. Type `/home` to find **Home**. |
-| Choose | Press **Enter** on **Home** to finish. |
+| Choose | Press **Enter** on **Home** to finish. In regular browsing this changes your shell directory. Here it only completes the exercise. |
 
 The counter tracks completed actions for the current session. Open **More topics** or press **?** to try eight optional exercises in your own folders, including previews, trees and bookmarks. A checkmark shows which topics you've tried. Choose **Practice folders** to resume where you left off. **Esc** closes the picker or leaves practice.
 
@@ -45,7 +45,7 @@ Finishing plays a short animation, then restores your original selection. Standa
 
 Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. If you added the shell function without running setup, your first regular launch shows a smaller reminder. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
 
-Setup and the first-run reminder record that you saw the guide in `~/.config/nav/guide-seen`. It contains no folder names or progress. Replaying `nav --guide` leaves this marker alone.
+Setup and the first-run reminder record that you answered the tutorial prompt in `~/.config/nav/guide-seen`. It contains no folder names or progress. Replaying `nav --guide` leaves this marker alone.
 
 <details>
 <summary><b>Earlier version demo</b></summary>
@@ -84,9 +84,11 @@ go build -o nav .
 
 Run `nav` for the first time or use `nav --setup` to repeat setup.
 
-1. **Connect your shell.** Automatic shows the file it will update for your shell, either `~/.zshrc`, `~/.bashrc` or `~/.config/fish/functions/nav.fish`. Manual prints the function for you to copy after practice.
-2. **Choose how files look.** Compare the samples. Choose Plain text if the icons look like boxes. Press **Enter** to save. **Esc** before saving cancels without changing files.
-3. **Try the guide** or press **Esc** to skip it. If you chose Manual, add the printed function to the indicated file. Open a new terminal and run `nav`.
+1. **Connect your shell.** Automatic shows the file it will update for your shell, either `~/.zshrc`, `~/.bashrc` or `~/.config/fish/functions/nav.fish`. Manual prints the function for you to copy when setup finishes.
+2. **Folder icons.** Choose Nerd Font if you see a folder icon or Plain text if you see a box. Press **Enter** to save. **Esc** before saving cancels without changing files.
+3. **Try the tutorial?** Choose **Yes** to start or **No** to finish. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup. Start the tutorial later with `nav --guide`.
+
+If you chose Manual, add the printed function to the indicated file. Open a new terminal and run `nav`.
 
 **Upgrading an older wrapper?** Run `nav --setup` again. The updated functions preserve spaces, shell punctuation, and embedded or trailing newlines. Automatic setup recognizes the original and current managed blocks. It refuses ambiguous markers, customized blocks, symlinked destination files, and unrelated Fish function files. For custom startup files, use Manual or copy the matching function from `nav --help`.
 

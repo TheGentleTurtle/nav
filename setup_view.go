@@ -16,104 +16,114 @@ func (m setupFlowModel) View() string {
 		return ""
 	}
 	boxed := m.width >= 34 && m.height >= 9
-	width := min(m.width, 56)
+	width := min(m.width, 48)
 	if boxed {
-		width = min(m.width-6, 56)
+		width = min(m.width-6, 48)
 	}
 
-	step, action := "1 / 2", "Next"
-	title := "Connect your shell"
-	desc := "Press Enter in nav to change folders in your terminal."
 	path := "~/" + shellRCName()
-	note := "Nothing changes until you save."
-	var options []string
-	labels := []string{"Automatic", "Manual"}
-	details := []string{"Add nav to " + path, "Print the function to copy yourself"}
-	if width-15 < ansi.StringWidth(details[0]) {
-		details[0] = path
-	}
-	if width-15 < ansi.StringWidth(details[1]) {
-		details[1] = "Print code"
+	step, action, escape := "1 / 3", "Next", "Cancel"
+	title := "Connect your shell"
+	note := "Let nav change folders in your terminal."
+	options := []string{"Automatic   Add nav to " + path, "Manual      Show code to copy"}
+	if ansi.StringWidth(options[0])+3 > width {
+		options = []string{"Automatic   " + tail(path, width-15), "Manual      Print code"}
 	}
 	switch m.step {
 	case stepShowManual:
-		title = "Add the function yourself"
-		desc = "After practice, copy the printed function into " + path + "."
-		note = "nav will leave your shell file untouched."
-		labels = nil
+		title = "Manual setup"
+		note = "After setup, copy the function into " + path
+		options = nil
 		code := strings.Split(wrapperFor(detectShell()), "\n")
 		widest := 0
 		for _, line := range code {
 			widest = max(widest, ansi.StringWidth(line))
 		}
-		if widest <= m.width-6 && len(code)+12 <= m.height {
+		if widest <= m.width-6 && len(code)+10 <= m.height {
 			width = max(width, widest)
 			options = code
 		}
 	case stepNerdFont:
-		step, action = "2 / 2", "Save"
-		title = "Choose how files look"
-		desc = "If the icons look like boxes, choose plain text."
-		labels = []string{"Nerd Font", "Plain text"}
-		details = []string{iconFolder + " Projects/", "> Projects/"}
-		if width >= 42 {
-			details[0] += "    " + iconFile + " notes.txt"
-			details[1] += "      notes.txt"
+		step, action = "2 / 3", "Save"
+		title = "Folder icons"
+		note = "See a box? Choose plain text."
+		sample := "Projects/"
+		if width < 26 {
+			sample = "Docs/"
 		}
-		note = "Practice opens after you save. Press Esc there to skip."
-	}
-	if m.height < 5 || m.width < 25 {
-		selected := "Manual"
-		if len(labels) > 0 {
-			selected = labels[m.cursor]
-		}
-		return frame("› "+selected+"\n↑↓  Enter "+action+"\nEsc Cancel", m.width, m.height)
+		options = []string{"Nerd Font   " + iconFolder + " " + sample, "Plain text  > " + sample}
+	case stepTutorial:
+		step, action, escape = "3 / 3", "Select", "Skip"
+		title = "Try the tutorial?"
+		note = "Run it anytime with nav --guide"
+		options = []string{"Yes, show me how", "No, finish setup"}
 	}
 
-	header := tourKey.Render(" nav ") + tourAccent.Render("  Setup")
-	footer := tourAccent.Render("↑↓") + " Choose    " + tourAccent.Render("Enter") + " " + action + "    " + tourSoft.Render("Esc Cancel")
+	heading := tourTitle.Render(title)
+	if width >= ansi.StringWidth(title)+11 {
+		heading = tourAccent.Render("nav") + "  " + heading
+	}
+	header := columns(heading, tourSoft.Render(step), width)
+	footer := tourAccent.Render("↑↓") + " Choose   " + tourAccent.Render("Enter") + " " + action + "   " + tourSoft.Render("Esc "+escape)
 	if width < 37 {
-		footer = "↑↓ Enter " + action + " Esc Cancel"
+		footer = "↑↓ Enter " + action + " Esc " + escape
 	}
 	if m.step == stepShowManual {
 		footer = tourAccent.Render("Enter") + " Next    " + tourSoft.Render("Esc Cancel")
-	}
-	heading := columns(header, tourSoft.Render(step), width)
-	progress := tourAccent.Render(strings.Repeat("━", width))
-	if m.step != stepNerdFont {
-		progress = tourAccent.Render(strings.Repeat("━", width/2)) + tourSoft.Render(strings.Repeat("─", width-width/2))
-	}
-	rows := []string{heading, progress, "", tourTitle.Render(title)}
-	for _, line := range strings.Split(ansi.Wordwrap(desc, width, ""), "\n") {
-		rows = append(rows, tourSoft.Render(line))
-	}
-	rows = append(rows, "")
-	for i, label := range labels {
-		line := padCell(label, 12) + tail(details[i], width-15)
-		if i == m.cursor {
-			options = append(options, tourKey.Render(padCell(" › "+line, width)))
-		} else {
-			options = append(options, tourSoft.Render("   "+line))
+	} else {
+		for i, option := range options {
+			if i == m.cursor {
+				options[i] = tourKey.Render(padCell(" › "+option, width))
+			} else {
+				options[i] = tourSoft.Render("   " + option)
+			}
 		}
 	}
-	if len(options) > 0 {
-		rows = append(rows, options...)
+
+	if m.height < 5 || m.width < 25 {
+		choice := "Manual"
+		if m.step != stepShowManual {
+			choice = options[m.cursor]
+		}
+		lines := []string{choice, "↑↓ Enter " + action, "Esc " + escape}
+		if m.step == stepTutorial {
+			lines = []string{title, choice, "nav --guide", "Enter OK  Esc Skip"}
+		}
+		return frame(strings.Join(lines, "\n"), m.width, m.height)
+	}
+
+	// Drop blank rows before dropping useful information on a short screen.
+	room := m.height
+	if boxed {
+		room -= 2
+	}
+	if width < 31 && m.step == stepTutorial {
+		note = "Replay with nav --guide"
+	}
+	noteLines := strings.Split(ansi.Wordwrap(note, width, ""), "\n")
+	if len(noteLines)+len(options)+2 > room {
+		switch m.step {
+		case stepShowManual:
+			noteLines = []string{"Copy after setup", tail(path, width)}
+			options = nil
+		case stepTutorial:
+			noteLines = []string{"nav --guide"}
+		default:
+			noteLines = nil
+		}
+	}
+	rows := []string{header}
+	for _, line := range noteLines {
+		rows = append(rows, tourSoft.Render(line))
+	}
+	if len(rows)+len(options)+3 <= room && len(options) > 0 {
 		rows = append(rows, "")
 	}
-	for _, line := range strings.Split(ansi.Wordwrap(note, width, ""), "\n") {
-		rows = append(rows, tourSoft.Render(line))
+	rows = append(rows, options...)
+	if len(rows)+2 <= room {
+		rows = append(rows, "")
 	}
-	rows = append(rows, "", footer)
-	if len(rows)+2 > m.height {
-		// Keep both options and the actual action visible on short screens.
-		compact := []string{heading, tourTitle.Render(title)}
-		if len(labels) == 0 {
-			compact = append(compact, tourSoft.Render("Copy after practice"), tail(path, width))
-		} else {
-			compact = append(compact, options...)
-		}
-		rows = append(compact, footer)
-	}
+	rows = append(rows, footer)
 	if boxed {
 		rows = guideBox(rows, width)
 		width += 4
@@ -132,12 +142,7 @@ func (m setupFlowModel) printSummary() {
 	} else {
 		fmt.Fprintln(os.Stderr, "  "+m.wrapperMsg)
 	}
-	font := "Plain text"
-	if m.nerdFont {
-		font = "Nerd Font icons"
-	}
-	fmt.Fprintln(os.Stderr, "  "+font+" · Press , in nav to change settings.")
 	fmt.Fprintln(os.Stderr, "  Open a new terminal and run "+tourAccent.Render("nav")+".")
-	fmt.Fprintln(os.Stderr, "\n  "+tourAccent.Render("nav --guide")+"  Replay practice    "+tourSoft.Render("nav --uninstall")+"  Remove nav")
+	fmt.Fprintln(os.Stderr, "\n  "+tourAccent.Render("nav --guide")+"  Tutorial    "+tourSoft.Render("nav --uninstall")+"  Remove nav")
 	fmt.Fprintln(os.Stderr)
 }

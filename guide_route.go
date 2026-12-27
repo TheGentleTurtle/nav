@@ -108,8 +108,34 @@ func (r *practiceRoute) typeQuery(text string) {
 	}
 }
 
+// The reference table has its own cursor so revisiting it leaves a
+// half-finished search intact. Enter resumes, while → opens the chosen row.
+func (m model) movementKey(key string, k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	g := m.guide
+	switch key {
+	case "enter", "tab":
+		return m.lessonAt(browseLesson)
+	case "left", "h", "backspace":
+		g.feedback = "Already at the top. Try ↓."
+	case "right", "l":
+		g.route = practiceRoute{cursor: g.moveCursor, done: g.route.done}
+		g.page = browseLesson
+		g.practiced[moveLesson] = true
+		return m.routeKey(k)
+	default:
+		b := practiceRoute{cursor: g.moveCursor}.browser(&m)
+		if b.moveCursor(key) {
+			g.moveCursor = b.cursor
+			g.practiced[moveLesson] = true
+			g.feedback = []string{"→  Open the first folder.", "↑  Move back to the first row.", "↓  Wrap to the first row."}[b.cursor]
+		}
+	}
+	return m, nil
+}
+
 func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	g := m.guide
+	g.feedback = ""
 	r := &g.route
 	key := k.String()
 	if r.folder == practiceSearch {
@@ -174,6 +200,14 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			g.practiced[browseLesson] = true
 			return m.startFinale()
 		}
+		switch r.folder {
+		case practiceRoot:
+			g.feedback = "→ opens a folder. Enter chooses it for your shell."
+		case practiceChild:
+			g.feedback = "Press ← to return to the parent folder."
+		case practiceSearch:
+			g.feedback = "Find Home with /home, then press Enter."
+		}
 	}
 	return m, nil
 }
@@ -181,49 +215,56 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (r practiceRoute) instruction(entries []fs.DirEntry) (full, short string) {
 	switch r.folder {
 	case practiceChild:
-		return "←  Return to Practice", "← Back"
+		return "←  Go up one level to Practice", "← Back"
 	case practiceSearch:
 		switch {
 		case len(entries) == 0 && !r.editing:
 			return "/  Edit your search for Home", "/ Edit"
 		case len(entries) == 0:
-			return "Backspace edits, Ctrl+U clears.", "Ctrl+U"
+			return "Backspace edits the search. Ctrl+U clears it.", "Ctrl+U"
 		case r.done == 3 && entries[r.cursor].Name() == "Home":
-			return "Enter  Choose Home and finish", "Enter ✓"
+			return "Enter  Choose Home for your shell (practice only)", "Enter ✓"
 		case !r.editing:
-			return "/  Search for Home", "/home"
+			return "Press / to search for Home in this folder", "/home"
 		default:
-			return "Type home to narrow the list.", "Type home"
+			return "Type home to filter the folder names.", "Type home"
 		}
 	}
 	switch {
 	case r.cursor == 2:
 		return "→  Practice in your own folders", "→ Topics"
 	case r.cursor == 1 && r.done < 2:
-		return "↑ then →  Open the first folder", "↑ then →"
+		return "↑  Highlight Enter this folder first", "↑ then →"
 	case r.cursor == 1:
 		return "→  Open the search exercise", "→ Open"
 	case r.done >= 2:
-		return "↓ then →  Open the next folder", "↓ then →"
+		return "↓  Highlight Find a folder by name", "↓ then →"
 	default:
-		return "→  Enter the highlighted folder", "→ Open"
+		return "→  Browse inside the highlighted folder", "→ Open"
 	}
 }
 
-func (r practiceRoute) hintBar(entries []fs.DirEntry, room, topics int) string {
+func (g *guideState) hintBar(entries []fs.DirEntry, room int) string {
+	r := g.route
 	full, short := r.instruction(entries)
-	prefix := r.progress() + "  "
-	hint := prefix + full
-	if ansi.StringWidth(hint) > room {
-		hint = prefix + short
-		if ansi.StringWidth(hint) > room {
-			return short
+	if g.feedback != "" && ansi.StringWidth(g.feedback)+7 <= room {
+		full = g.feedback
+	}
+	prefix := tourAccent.Render(r.progress()) + "  "
+	if ansi.StringWidth(prefix+full) > room {
+		full = short
+		if ansi.StringWidth(prefix+short) > room {
+			return tourTitle.Render(short)
 		}
 	}
-	menu := fmt.Sprintf("  ? Topics %d/%d", topics, extraTopics)
+	hint := prefix + tourTitle.Render(full)
+	menu := "  ? Topics"
+	if r.folder == practiceRoot && r.cursor == 2 {
+		menu += fmt.Sprintf(" %d/%d", g.topicCount(), extraTopics)
+	}
 	for _, suffix := range []string{menu + "  Esc Exit", "  Esc Exit"} {
 		if ansi.StringWidth(hint+suffix) <= room {
-			return hint + suffix
+			return hint + tourSoft.Render(suffix)
 		}
 	}
 	return hint

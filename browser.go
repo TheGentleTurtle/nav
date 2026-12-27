@@ -113,6 +113,13 @@ type model struct {
 }
 
 func initialModel() model {
+	m := browserDefaults()
+	m.newJob()
+	m.loading = true
+	return m
+}
+
+func browserDefaults() model {
 	cwd, err := os.Getwd()
 	if err != nil {
 		cwd = "/"
@@ -124,12 +131,8 @@ func initialModel() model {
 		warning = "keys.json: " + keyErr.Error()
 	}
 	sortM := parseSortMode(cfg.SortMode)
-	ctx, cancel := context.WithCancel(context.Background())
 	return model{
 		cwd: cwd, shortcuts: keys, err: warning,
-		job:            ctx,
-		cancel:         cancel,
-		loading:        true,
 		history:        make(map[string]string),
 		height:         24,
 		width:          80,
@@ -142,7 +145,12 @@ func initialModel() model {
 	}
 }
 
-func (m model) Init() tea.Cmd { return m.scan(m.cwd) }
+func (m model) Init() tea.Cmd {
+	if !m.loading {
+		return nil
+	}
+	return m.scan(m.cwd)
+}
 
 func (m *model) saveHistory() {
 	if len(m.entries) > 0 && m.cursor < len(m.entries) {
@@ -558,7 +566,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.offerGuide && (!m.loading || key == "esc" || quit) {
 		switch key {
 		case "up", "down", "left", "right", "h", "j", "k", "l":
-			// Keep the reference visible while the user tries the directions.
+			// Keep the invitation visible while browsing.
 		default:
 			m.offerGuide = false
 			if err := markGuideSeen(); err != nil {
@@ -569,7 +577,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.pending = nil
 				return m, nil
 			case "tab":
-				return m.startGuide(browseLesson)
+				return m.startGuide(moveLesson)
 			}
 		}
 	}

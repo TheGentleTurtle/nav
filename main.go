@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.2"
+const version = "1.5.3"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -60,7 +60,7 @@ Usage:
   nav --guide                Practice navigating folders
   nav -h, --help             Show this help
   nav -v, --version          Print version
-  nav -s, --setup            Connect your shell, choose icons and try the guide
+  nav -s, --setup            Connect your shell, choose icons and opt into the tutorial
   nav --uninstall --dry-run  Preview shell changes without editing files
   nav -u, --uninstall        Remove exact nav wrappers and uninstall via Homebrew
                              Keep settings and bookmarks
@@ -207,7 +207,9 @@ func main() {
 }
 
 func standaloneGuide() model {
-	m := initialModel()
+	// The core tutorial is entirely virtual. Read a live listing only
+	// when the user opens an optional topic that needs one.
+	m := browserDefaults()
 	m.guide = &guideState{standalone: true}
 	return m
 }

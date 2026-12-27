@@ -31,13 +31,15 @@ func TestSetupOpensPracticeAfterReinstall(t *testing.T) {
 	if m.cursor != 1 || !strings.Contains(m.View(), "Plain text") {
 		t.Fatal(m.View())
 	}
-	scan := setupStepMsg(&m, enter)
-	if m.err != nil || m.practice == nil || scan == nil {
-		t.Fatalf("guide did not start after setup: %v", m.err)
+	setupStepMsg(&m, enter)
+	if m.step != stepTutorial || m.practice != nil || !strings.Contains(m.View(), "nav --guide") {
+		t.Fatal("missing tutorial choice", m.View())
 	}
-	setupStepMsg(&m, scan())
+	if setupStepMsg(&m, enter) != nil || m.err != nil || m.practice == nil {
+		t.Fatalf("guide did not start after opting in: %v", m.err)
+	}
 	g := m.practice.(model)
-	if !g.guide.standalone || g.width != 75 || g.height != 22 || !strings.Contains(m.View(), "Arrow") {
+	if !g.guide.standalone || g.width != 75 || g.height != 22 || !strings.Contains(m.View(), "Arrow") || !strings.Contains(m.View(), "~/Practice") {
 		t.Fatal(m.View())
 	}
 	setupStepMsg(&m, enter)
@@ -99,6 +101,10 @@ func TestSetupCancelManualAndInvalidConfig(t *testing.T) {
 	}
 	setupStepMsg(&m, enter)
 	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if m.step != stepTutorial || m.practice != nil {
+		t.Fatal("skipped tutorial choice")
+	}
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
 	if m.err != nil || !m.manual || m.practice == nil || !loadConfig().NerdFont {
 		t.Fatal("manual setup failed", m.err)
 	}
@@ -109,7 +115,7 @@ func TestSetupCancelManualAndInvalidConfig(t *testing.T) {
 
 func TestSetupResize(t *testing.T) {
 	t.Setenv("SHELL", "/bin/fish")
-	for _, page := range []setupStep{stepWrapper, stepShowManual, stepNerdFont} {
+	for _, page := range []setupStep{stepWrapper, stepShowManual, stepNerdFont, stepTutorial} {
 		m := setupFlowModel{step: page}
 		for _, size := range [][2]int{{0, 0}, {1, 1}, {24, 4}, {25, 5}, {34, 9}, {40, 15}, {56, 18}, {80, 24}, {120, 45}} {
 			w, h := size[0], size[1]
@@ -123,9 +129,44 @@ func TestSetupResize(t *testing.T) {
 					t.Fatalf("%v overflowed: %s", size, line)
 				}
 			}
-			if w >= 25 && (!strings.Contains(view, "Enter") || !strings.Contains(view, "Esc Cancel")) {
+			escape := "Esc Cancel"
+			if page == stepTutorial {
+				escape = "Esc Skip"
+				if w >= 24 && !strings.Contains(view, "nav --guide") {
+					t.Fatalf("%v missing replay command: %s", size, view)
+				}
+			}
+			if w >= 25 && (!strings.Contains(view, "Enter") || !strings.Contains(view, escape)) {
 				t.Fatalf("%v missing controls: %s", size, view)
 			}
 		}
+	}
+}
+
+func TestSetupSkipKeepsInstallation(t *testing.T) {
+	for _, skip := range []tea.KeyMsg{{Type: tea.KeyEsc}, {Type: tea.KeyRunes, Runes: []rune("n")}, {Type: tea.KeyEnter}} {
+		t.Run(skip.String(), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("SHELL", "/bin/zsh")
+			m := setupFlowModel{width: 80, height: 24}
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
+			if strings.Contains(m.View(), "notes.txt") || strings.Contains(m.View(), "tutorial") {
+				t.Fatal("unexpected clutter in icon picker", m.View())
+			}
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+			if m.step != stepTutorial || m.practice != nil || !strings.Contains(m.View(), "3 / 3") {
+				t.Fatal(m.View())
+			}
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y"), Paste: true})
+			if skip.Type == tea.KeyEnter {
+				setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyDown})
+			}
+			if setupStepMsg(&m, skip) == nil || m.practice != nil || m.err != nil {
+				t.Fatal("skipping tutorial did not exit setup")
+			}
+			if contents(t, detectShellRC()) != shellWrapper+"\n" || loadConfig().NerdFont {
+				t.Fatal("skipping changed setup")
+			}
+		})
 	}
 }
