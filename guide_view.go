@@ -10,7 +10,7 @@ import (
 
 var (
 	tourAccent = tuiRenderer.NewStyle().Foreground(lipgloss.Color("81")).Bold(true)
-	tourTitle  = tuiRenderer.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
+	tourTitle  = tuiRenderer.NewStyle().Bold(true)
 	tourSoft   = tuiRenderer.NewStyle().Foreground(lipgloss.Color("248"))
 	tourDone   = tuiRenderer.NewStyle().Foreground(lipgloss.Color("120")).Bold(true)
 	tourKey    = tuiRenderer.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("81")).Bold(true)
@@ -23,61 +23,101 @@ func (m model) guideWidth() int {
 	return min(60, m.width-6)
 }
 
-// Scroll the same number of rows that are visible above the lesson. The
-// browser's last row is a status bar, which the guide replaces with its card.
+// One row replaces the normal status bar. Any extra rows also reduce
+// the viewport used by scrolling and page movement.
 func (m *model) practiceHeight() int {
-	if m.guide == nil {
+	if m.guide == nil || m.guide.page <= browseLesson || m.height < 5 {
 		return m.height
 	}
-	switch m.guide.page {
-	case moveLesson:
-		return max(1, m.height-len(m.movementCard(m.guide))+1)
-	case browseLesson:
-		return m.height
-	}
-	width := m.guideWidth()
-	if width == 0 {
-		return max(1, m.height-2)
-	}
-	cardHeight := len(m.lessonRows(m.guide, width)) + 4 // borders, title, controls
-	return m.height - cardHeight + 1
+	return m.height - 1
 }
 
-func padGuideRows(rows []string, height int) []string {
-	if height < len(rows)+14 {
-		return rows
+func (m model) topicPrompt(g *guideState) (instruction, string) {
+	steps := lessons[g.page].steps
+	next := instruction{"Enter", "Next topic"}
+	if !g.finished() {
+		next = steps[g.task]
+	} else if int(g.page) == len(lessons)-1 {
+		next.action = "Resume practice"
 	}
-	return append(append([]string{""}, rows...), "")
-}
-
-func (m model) lessonRows(g *guideState, width int) []string {
-	item := m.currentLesson(g)
-	room := max(1, m.height-8)
-	prompt, style := item.exercise, tourTitle
-	if m.err != "" {
-		prompt = display(m.err)
-	} else if g.feedback != "" {
-		prompt, style = g.feedback, tourDone
-	}
-	exercise := strings.Split(ansi.Wordwrap(prompt, width, ""), "\n")
-	description := strings.Split(ansi.Wordwrap(item.description, width, ""), "\n")
-	var rows []string
-	if len(description)+len(exercise) <= room {
-		for _, line := range description {
-			rows = append(rows, tourSoft.Render(line))
+	note := g.feedback
+	switch g.page {
+	case previewLesson:
+		if m.preview && (m.width < 72 || m.height < 7) {
+			note = "Preview needs 72 columns and 7 rows"
+		}
+		if !g.finished() && !m.preview {
+			next = steps[0]
+		}
+	case commandsLesson:
+		if m.panel.kind == palette {
+			input := strings.ToLower(m.panel.input)
+			if input != "copy" && !g.finished() {
+				next = steps[1]
+				if !strings.HasPrefix("copy", input) {
+					next = instruction{"Ctrl+U", "Clear the search"}
+				}
+			}
+			if items := m.panel.choices(); input != "" && m.panel.cursor < len(items) {
+				switch items[m.panel.cursor].key {
+				case "c":
+					note = "An absolute path starts at the root."
+				case "filename":
+					note = "Copy just the name."
+				case "relative":
+					note = "A relative path starts here."
+				case "quoted":
+					note = "Quoting keeps spaces together in the shell."
+				}
+			}
+		}
+	case marksLesson:
+		if m.panel.kind == namedSave && !g.finished() && !strings.HasPrefix("project", m.panel.input) {
+			next = instruction{"Ctrl+U", "Clear the name"}
+		}
+	case settingsLesson:
+		if next.key == "→" && settingsFields()[m.settingsCursor].kind == "action" {
+			next = instruction{"↓", "Move to a setting"}
+		}
+		if g.finished() {
+			note = "Practice changes are temporary."
 		}
 	}
-	for _, line := range exercise[:min(len(exercise), room-len(rows))] {
-		rows = append(rows, style.Render(line))
+	if m.err != "" && g.page != previewLesson {
+		note = display(m.err)
 	}
-	return padGuideRows(rows, m.height)
+	return next, note
 }
 
-// Keep the virtual listing visible above the reference table.
+func (m model) lessonRows(g *guideState) []string {
+	next, note := m.topicPrompt(g)
+	prompt := next.render(m.width)
+	if m.height < 5 {
+		return []string{prompt}
+	}
+	if note == "" {
+		note = lessons[g.page].title
+	}
+	if g.finished() {
+		note = tourDone.Render("✓ ") + note
+	}
+	controls := "? Topics   Esc Exit"
+	line := tourSoft.Render(note)
+	if m.width >= ansi.StringWidth(note)+ansi.StringWidth(controls)+4 {
+		line = columns(line, tourSoft.Render(controls), m.width)
+	}
+	return []string{line, prompt}
+}
+
+// Keep the arrow reference in the virtual listing. Only the current action
+// is highlighted. On a short screen, preserve space for the folders first.
 func (m model) movementCard(g *guideState) []string {
-	footer := "Enter Next    Esc Exit"
-	if m.height < 6 {
-		return []string{"↑ k Up    ↓ j Down", "← h Out   → l In", footer}
+	hint := g.hintBar(m.width)
+	if g.practiced[moveLesson] {
+		hint = instruction{"Enter", "Resume practice"}.render(m.width)
+	}
+	if m.height < 8 || m.width < 20 || (g.route.folder != practiceRoot && !g.practiced[moveLesson]) {
+		return []string{hint}
 	}
 	spacing := 8
 	if m.width < 32 {
@@ -86,7 +126,7 @@ func (m model) movementCard(g *guideState) []string {
 	row := func(arrow, vim, action string) string {
 		return fmt.Sprintf("%-*s%-*s%s", spacing, arrow, spacing-1, vim, action)
 	}
-	rows := []string{tourAccent.Render(row("Arrow", "Vim", "Action"))}
+	rows := []string{tourSoft.Render(row("Arrow", "Vim", "Action"))}
 	for _, key := range []struct{ arrow, vim, action, short string }{
 		{"↑", "k", "Move up", "Up"},
 		{"↓", "j", "Move down", "Down"},
@@ -96,23 +136,16 @@ func (m model) movementCard(g *guideState) []string {
 		if m.width < 25 {
 			key.action = key.short
 		}
-		rows = append(rows, tourTitle.Render(row("  "+key.arrow, " "+key.vim, key.action)))
-	}
-	if m.height >= 10 {
-		hint := g.feedback
-		if hint == "" {
-			hint = "Try ↓ to move the highlight."
+		style := tourTitle
+		if !g.practiced[moveLesson] && key.arrow == g.route.instruction().key {
+			style = tourAccent
 		}
-		rows = append(rows, tourAccent.Render(hint))
+		rows = append(rows, style.Render(row("  "+key.arrow, " "+key.vim, key.action)))
 	}
-	if m.width < 27 {
-		footer = "Enter Next  Esc Exit"
+	if m.height >= 13 {
+		rows = append(rows, "")
 	}
-	rows = append(rows, tourSoft.Render(footer))
-	if m.height < 12 || m.width < 32 {
-		return rows
-	}
-	return guideBox(rows, min(32, m.width-4))
+	return append(rows, hint)
 }
 
 func guideBox(rows []string, width int) []string {
@@ -138,56 +171,29 @@ func (m model) guideView() string {
 	if g.finale.active() {
 		return m.finaleView(g)
 	}
-	switch g.page {
-	case moveLesson:
-		m = practiceRoute{cursor: g.moveCursor}.browser(&m)
-		if !g.menu {
-			return m.practiceView(m.movementCard(g))
-		}
-	case browseLesson:
+	if g.page <= browseLesson {
 		m = g.route.browser(&m)
 		if !g.menu {
+			if g.page == moveLesson {
+				return m.practiceView(m.movementCard(g))
+			}
 			return m.directoryView(g)
 		}
 	}
-	width := m.guideWidth()
-	if width == 0 {
-		if g.menu {
-			return m.practiceView([]string{"› " + lessons[g.focus].title, "↑↓ Move  → Go  ← Back"})
-		}
-		return m.practiceView([]string{
-			tourTitle.Render(lessons[g.page].title),
-			m.currentLesson(g).exercise,
-			tourAccent.Render(guideNext(g.page) + "  Esc Exit"),
-		})
-	}
 	if g.menu {
-		return m.topicView(g, width)
+		if width := m.guideWidth(); width > 0 {
+			return m.topicView(g, width)
+		}
+		return m.practiceView([]string{"› " + lessons[g.focus].title, "↑↓ Move  → Go  ← Back"})
 	}
-
-	title := columns(lessons[g.page].title, fmt.Sprintf("%d/%d topics", g.topicCount(), extraTopics), width)
-	footer := tourKey.Render(" "+guideNext(g.page)+" ") + "  " + tourSoft.Render("⇧Tab Back   ? Topics   Esc Exit")
-	if width < 47 {
-		footer = tourTitle.Render(guideNext(g.page) + "  ? More  Esc Exit")
-	}
-	rows := []string{tourAccent.Render(title)}
-	rows = append(rows, m.lessonRows(g, width)...)
-	rows = append(rows, footer)
-	return m.practiceView(guideBox(rows, width))
-}
-
-func guideNext(page lesson) string {
-	if page == lesson(len(lessons)-1) {
-		return "Enter Return"
-	}
-	return "Enter Next"
+	return m.practiceView(m.lessonRows(g))
 }
 
 func (m model) topicView(g *guideState, width int) string {
 	width = min(width, 34)
 	room := min(len(lessons), m.height-4)
 	start := max(0, min(g.focus-room/2, len(lessons)-room))
-	rows := []string{tourAccent.Render(columns("Choose a topic", fmt.Sprintf("%d/%d tried", g.topicCount(), extraTopics), width))}
+	rows := []string{tourAccent.Render(columns("Choose a topic", fmt.Sprintf("%d/%d done", g.topicCount(), extraTopics), width))}
 	for i := start; i < start+room; i++ {
 		if lesson(i) == jumpLesson && m.height >= len(lessons)+5 {
 			rows = append(rows, tourSoft.Render("── More topics "+strings.Repeat("─", width-15)))
@@ -229,7 +235,6 @@ func (m model) practiceView(card []string) string {
 	live.treeScroll = min(live.treeScroll, live.treeMaxScroll())
 	if live.panel.kind == namedSave || live.panel.kind == quickSave {
 		live.panel = panel{}
-		live.height = y
 	}
 	lines := make([]string, y)
 	if y > 0 {
@@ -237,17 +242,8 @@ func (m model) practiceView(card []string) string {
 		switch m.panel.kind {
 		case namedSave:
 			lines[y-1] = searchInput.Render("Practice name  " + display(m.panel.input) + "▏")
-		case quickSave:
-			lines[y-1] = searchInput.Render("Practice bookmark · press a letter")
 		}
 	}
-	width := 0
-	for _, line := range card {
-		width = max(width, ansi.StringWidth(line))
-	}
-	indent := strings.Repeat(" ", max(0, (m.width-width)/2))
-	for _, line := range card {
-		lines = append(lines, indent+line)
-	}
+	lines = append(lines, card...)
 	return frame(strings.Join(lines, "\n"), m.width, m.height)
 }

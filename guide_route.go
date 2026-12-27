@@ -25,11 +25,28 @@ const (
 
 const extraTopics = len(lessons) - int(jumpLesson)
 
+// Progress is independent of the current folder. A detour never awards
+// credit or discards a step the user has already completed.
+type practiceStep int
+
+const (
+	moveDown practiceStep = iota
+	moveUp
+	openFirst
+	returnToRoot
+	highlightSearch
+	openSearch
+	startSearch
+	typeHome
+	chooseHome
+	routeComplete
+)
+
 type practiceRoute struct {
 	folder  practiceFolder
 	cursor  int
 	offset  int
-	done    int
+	step    practiceStep
 	editing bool
 	query   string
 }
@@ -44,7 +61,15 @@ func (g *guideState) topicCount() int {
 	return n
 }
 
-func (r practiceRoute) progress() string { return fmt.Sprintf("%d / 4", r.done) }
+func (r practiceRoute) progress() string {
+	return fmt.Sprintf("%d / %d", min(r.step+1, routeComplete), routeComplete)
+}
+
+func (r *practiceRoute) complete(step practiceStep) {
+	if r.step == step {
+		r.step++
+	}
+}
 
 func (d practiceFolder) Name() string               { return string(d) }
 func (d practiceFolder) IsDir() bool                { return true }
@@ -89,8 +114,8 @@ func (r practiceRoute) browser(live *model) model {
 
 func (r *practiceRoute) filter(query string) {
 	r.query, r.cursor, r.offset = query, 0, 0
-	if entries, _ := r.entries(); len(entries) == 1 && entries[0].Name() == "Home" {
-		r.done = max(r.done, 3)
+	if strings.EqualFold(query, "home") {
+		r.complete(typeHome)
 	}
 }
 
@@ -99,6 +124,9 @@ func (r *practiceRoute) typeQuery(text string) {
 	for _, ch := range text {
 		if ch == '/' {
 			r.editing = !r.editing
+			if r.editing {
+				r.complete(startSearch)
+			}
 		} else if r.editing && unicode.IsPrint(ch) && len(query) < 64 {
 			query += string(ch)
 		}
@@ -108,36 +136,17 @@ func (r *practiceRoute) typeQuery(text string) {
 	}
 }
 
-// The reference table has its own cursor so revisiting it leaves a
-// half-finished search intact. Enter resumes, while → opens the chosen row.
-func (m model) movementKey(key string, k tea.KeyMsg) (tea.Model, tea.Cmd) {
-	g := m.guide
-	switch key {
-	case "enter", "tab":
-		return m.lessonAt(browseLesson)
-	case "left", "h", "backspace":
-		g.feedback = "Already at the top. Try ↓."
-	case "right", "l":
-		g.route = practiceRoute{cursor: g.moveCursor, done: g.route.done}
-		g.page = browseLesson
-		g.practiced[moveLesson] = true
-		return m.routeKey(k)
-	default:
-		b := practiceRoute{cursor: g.moveCursor}.browser(&m)
-		if b.moveCursor(key) {
-			g.moveCursor = b.cursor
-			g.practiced[moveLesson] = true
-			g.feedback = []string{"→  Open the first folder.", "↑  Move back to the first row.", "↓  Wrap to the first row."}[b.cursor]
-		}
-	}
-	return m, nil
-}
-
 func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	g := m.guide
-	g.feedback = ""
 	r := &g.route
 	key := k.String()
+	// Revisiting the movement reference must leave a search in progress alone.
+	if g.page == moveLesson && g.practiced[moveLesson] {
+		if k.Type == tea.KeyEnter || k.Type == tea.KeyTab {
+			return m.lessonAt(browseLesson)
+		}
+		return m, nil
+	}
 	if r.folder == practiceSearch {
 		switch {
 		case k.Type == tea.KeyRunes && (r.editing || strings.HasPrefix(key, "/")):
@@ -165,15 +174,30 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if b.moveCursor(key) {
 		b.fixOffset()
 		r.cursor, r.offset = b.cursor, b.offset
+		if r.folder == practiceRoot {
+			switch key {
+			case "down", "j", "ctrl+n":
+				if r.cursor == 1 {
+					r.complete(moveDown)
+					r.complete(highlightSearch)
+				}
+			case "up", "k", "ctrl+p":
+				if r.cursor == 0 && r.step == moveUp {
+					r.complete(moveUp)
+					g.practiced[moveLesson] = true
+					g.page = browseLesson
+				}
+			}
+		}
 		return m, nil
 	}
 	switch key {
 	case "left", "h", "backspace":
 		switch r.folder {
 		case practiceRoot:
-			return m.lessonAt(moveLesson)
+			return m, nil
 		case practiceChild:
-			r.done = max(r.done, 2)
+			r.complete(returnToRoot)
 			r.cursor = 0
 		case practiceSearch:
 			r.cursor = 1
@@ -184,88 +208,111 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if r.folder == practiceRoot {
 			switch b.entries[b.cursor] {
 			case practiceChild:
+				r.complete(openFirst)
 				r.folder, r.offset = practiceChild, 0
-				r.done = max(r.done, 1)
 			case practiceSearch:
-				if r.done >= 2 {
-					r.folder, r.cursor, r.offset = practiceSearch, 0, 0
-				}
+				r.complete(openSearch)
+				r.folder, r.cursor, r.offset = practiceSearch, 0, 0
 			case practiceTopics:
 				g.menu, g.focus = true, int(jumpLesson)
 			}
 		}
 	case "enter":
-		if r.folder == practiceSearch && r.done == 3 && len(b.entries) > 0 && b.entries[b.cursor].Name() == "Home" {
-			r.done = 4
+		if r.folder == practiceSearch && r.step == chooseHome && strings.EqualFold(r.query, "home") &&
+			len(b.entries) > 0 && b.entries[b.cursor].Name() == "Home" {
+			r.complete(chooseHome)
 			g.practiced[browseLesson] = true
 			return m.startFinale()
-		}
-		switch r.folder {
-		case practiceRoot:
-			g.feedback = "→ opens a folder. Enter chooses it for your shell."
-		case practiceChild:
-			g.feedback = "Press ← to return to the parent folder."
-		case practiceSearch:
-			g.feedback = "Find Home with /home, then press Enter."
 		}
 	}
 	return m, nil
 }
 
-func (r practiceRoute) instruction(entries []fs.DirEntry) (full, short string) {
-	switch r.folder {
-	case practiceChild:
-		return "←  Go up one level to Practice", "← Back"
-	case practiceSearch:
-		switch {
-		case len(entries) == 0 && !r.editing:
-			return "/  Edit your search for Home", "/ Edit"
-		case len(entries) == 0:
-			return "Backspace edits the search. Ctrl+U clears it.", "Ctrl+U"
-		case r.done == 3 && entries[r.cursor].Name() == "Home":
-			return "Enter  Choose Home for your shell (practice only)", "Enter ✓"
-		case !r.editing:
-			return "Press / to search for Home in this folder", "/home"
-		default:
-			return "Type home to filter the folder names.", "Type home"
+type instruction struct{ key, action string }
+
+func (i instruction) render(room int) string {
+	if ansi.StringWidth(i.key)+2 > room {
+		return tourAccent.Render(i.key)
+	}
+	key := tourKey.Render(" " + i.key + " ")
+	space := room - ansi.StringWidth(key) - 1
+	action := i.action
+	if ansi.StringWidth(action) > space {
+		// Keep a usable verb on small terminals without clipping a word.
+		action, _, _ = strings.Cut(action, " ")
+		if ansi.StringWidth(action) > space {
+			return key
 		}
 	}
+	return key + " " + tourTitle.Render(action)
+}
+
+func (r practiceRoute) instruction() instruction {
 	switch {
+	case r.folder == practiceChild:
+		return instruction{"←", "Go back to Practice"}
+	case r.folder == practiceSearch:
+		switch {
+		case r.step < startSearch:
+			return instruction{"←", "Return to Practice first"}
+		case r.step == chooseHome && strings.EqualFold(r.query, "home"):
+			return instruction{"Enter", "Choose Home (practice only)"}
+		case !r.editing:
+			return instruction{"/", "Search this folder"}
+		case r.query == "":
+			return instruction{"Type home", "Filter by name"}
+		}
+		if rest, ok := strings.CutPrefix("home", strings.ToLower(r.query)); ok {
+			return instruction{"Type “" + rest + "”", "Finish the search"}
+		}
+		return instruction{"Backspace", "Remove the typo"}
+	case r.step == moveUp:
+		if r.cursor == 0 {
+			return instruction{"↓", "Return to the second row"}
+		}
+		return instruction{"↑", "Move back to the first row"}
+	case r.step <= highlightSearch:
+		if r.cursor == 2 {
+			return instruction{"↓", "Wrap to the first row"}
+		}
+		if r.cursor == 1 {
+			return instruction{"↑", "Return to the first row"}
+		}
+		switch r.step {
+		case moveDown:
+			return instruction{"↓", "Move down one row"}
+		case highlightSearch:
+			return instruction{"↓", "Select “Find a folder by name”"}
+		default:
+			return instruction{"→", "Open the highlighted folder"}
+		}
+	case r.cursor == 0:
+		return instruction{"↓", "Select “Find a folder by name”"}
 	case r.cursor == 2:
-		return "→  Practice in your own folders", "→ Topics"
-	case r.cursor == 1 && r.done < 2:
-		return "↑  Highlight Enter this folder first", "↑ then →"
-	case r.cursor == 1:
-		return "→  Open the search exercise", "→ Open"
-	case r.done >= 2:
-		return "↓  Highlight Find a folder by name", "↓ then →"
+		return instruction{"↑", "Select “Find a folder by name”"}
 	default:
-		return "→  Browse inside the highlighted folder", "→ Open"
+		return instruction{"→", "Open this folder"}
 	}
 }
 
-func (g *guideState) hintBar(entries []fs.DirEntry, room int) string {
+func (g *guideState) hintBar(room int) string {
 	r := g.route
-	full, short := r.instruction(entries)
-	if g.feedback != "" && ansi.StringWidth(g.feedback)+7 <= room {
-		full = g.feedback
+	prompt := r.instruction()
+	prefix := tourSoft.Render(r.progress()) + "   "
+	if ansi.StringWidth(prefix+prompt.key)+2 > room {
+		prefix = ""
 	}
-	prefix := tourAccent.Render(r.progress()) + "  "
-	if ansi.StringWidth(prefix+full) > room {
-		full = short
-		if ansi.StringWidth(prefix+short) > room {
-			return tourTitle.Render(short)
-		}
+	hint := prefix + prompt.render(room-ansi.StringWidth(prefix))
+	controls := "? Topics   Esc Exit"
+	if g.page == moveLesson || r.folder != practiceRoot {
+		controls = "Esc Exit"
+	} else if r.folder == practiceRoot && r.cursor == 2 {
+		controls = fmt.Sprintf("→ More topics %d/%d   Esc Exit", g.topicCount(), extraTopics)
 	}
-	hint := prefix + tourTitle.Render(full)
-	menu := "  ? Topics"
-	if r.folder == practiceRoot && r.cursor == 2 {
-		menu += fmt.Sprintf(" %d/%d", g.topicCount(), extraTopics)
-	}
-	for _, suffix := range []string{menu + "  Esc Exit", "  Esc Exit"} {
-		if ansi.StringWidth(hint+suffix) <= room {
-			return hint + tourSoft.Render(suffix)
-		}
+	if ansi.StringWidth(hint)+ansi.StringWidth(controls)+4 <= room {
+		hint += tourSoft.Render("    " + controls)
+	} else if ansi.StringWidth(hint)+12 <= room {
+		hint += tourSoft.Render("    Esc Exit")
 	}
 	return hint
 }

@@ -79,7 +79,7 @@ func TestFirstRunQueuedPractice(t *testing.T) {
 	special(&m, tea.KeyTab)
 	special(&m, tea.KeyEnter)
 	step(&m, cmd())
-	if m.guide == nil || m.guide.page != browseLesson || m.guide.route.done != 0 || m.selected != "" {
+	if m.guide == nil || m.guide.page != moveLesson || m.guide.route.step != moveDown || m.selected != "" {
 		t.Fatal("queued Enter must not skip a folder or select", m.View())
 	}
 }
@@ -92,7 +92,7 @@ func TestFirstRunPractice(t *testing.T) {
 	if guideUnseen() || m.offerGuide || m.guide == nil || m.guide.page != moveLesson || !strings.Contains(m.View(), "~/Practice") {
 		t.Fatal("invitation should open the virtual movement lesson", m.View())
 	}
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	special(&m, tea.KeyShiftTab)
 	if m.guide.page != moveLesson {
 		t.Fatal("previous lesson")
@@ -103,7 +103,7 @@ func TestFirstRunPractice(t *testing.T) {
 	if m.cwd != root || m.selected != "" {
 		t.Fatal("practice changed the real directory")
 	}
-	if special(&m, tea.KeyEnter) == nil || !m.guide.finale.active() || m.guide.route.done != 4 {
+	if special(&m, tea.KeyEnter) == nil || !m.guide.finale.active() || m.guide.route.step != routeComplete {
 		t.Fatal("missing completion")
 	}
 	g := m.guide
@@ -113,42 +113,64 @@ func TestFirstRunPractice(t *testing.T) {
 	}
 }
 
+func learnMovement(t *testing.T, m *model) {
+	t.Helper()
+	special(m, tea.KeyDown)
+	special(m, tea.KeyUp)
+	if m.guide.page != browseLesson || m.guide.route.step != openFirst {
+		t.Fatal("movement did not advance to the first folder", m.View())
+	}
+}
+
 func followRoute(t *testing.T, m *model) {
 	t.Helper()
-	checkpoint := func(n int, want string) {
+	checkpoint := func(n practiceStep, want string) {
 		t.Helper()
-		if m.guide.route.done != n || !strings.Contains(ansi.Strip(m.View()), want) {
+		if m.guide.route.step != n || !strings.Contains(ansi.Strip(m.View()), want) {
 			t.Fatalf("expected %d and %q\n%s", n, want, m.View())
 		}
 	}
-	checkpoint(0, "Enter this folder/")
+	checkpoint(openFirst, "Open the highlighted folder")
 	special(m, tea.KeyRight)
-	checkpoint(1, "Go to the parent folder")
+	checkpoint(returnToRoot, "Go back to Practice")
 	special(m, tea.KeyLeft)
-	checkpoint(2, "Find a folder by name")
+	checkpoint(highlightSearch, "Select “Find a folder by name”")
 	special(m, tea.KeyDown)
+	checkpoint(openSearch, "Open this folder")
 	special(m, tea.KeyRight)
-	checkpoint(2, "Press / to search for Home")
-	press(m, "/home")
-	checkpoint(3, "Choose Home for your shell")
+	checkpoint(startSearch, "Search this folder")
+	press(m, "/")
+	checkpoint(typeHome, "Type home")
+	press(m, "home")
+	checkpoint(chooseHome, "Choose Home")
 }
 
 func TestGuideRouteRequiresActions(t *testing.T) {
 	m := fixture(t)
 	openGuide(t, &m)
 	special(&m, tea.KeyEnter)
+	special(&m, tea.KeyTab)
+	press(&m, "?")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyEnter)
+	if m.guide.page != moveLesson || m.guide.route.step != moveDown {
+		t.Fatal("skipped movement", m.View())
+	}
+	learnMovement(t, &m)
 	special(&m, tea.KeyDown)
 	special(&m, tea.KeyRight)
+	press(&m, "/home")
 	special(&m, tea.KeyEnter)
-	if m.guide.route.done != 0 || m.guide.route.folder != practiceRoot {
-		t.Fatal("skipped parent exercise")
+	if m.guide.route.step != openFirst || !strings.Contains(m.View(), "Return to Practice") {
+		t.Fatal("missing recovery after a detour", m.View())
 	}
+	special(&m, tea.KeyLeft)
 	special(&m, tea.KeyUp)
 	for range 3 {
 		press(&m, "l")
 		press(&m, "h")
 	}
-	if m.guide.route.done != 2 {
+	if m.guide.route.step != highlightSearch {
 		t.Fatal("duplicate credit")
 	}
 	press(&m, "j")
@@ -161,19 +183,29 @@ func TestGuideRouteRequiresActions(t *testing.T) {
 	special(&m, tea.KeyCtrlU)
 	step(&m, tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune("home")})
 	special(&m, tea.KeyEnter)
-	if m.guide.route.done != 2 {
+	if m.guide.route.step != typeHome {
 		t.Fatal("paste or Enter bypassed search")
 	}
-	press(&m, "HOME")
+	press(&m, "HOM")
+	special(&m, tea.KeyEnter)
+	if m.guide.route.step != typeHome || m.guide.finale.active() {
+		t.Fatal("partial search skipped typing Home")
+	}
+	press(&m, "E")
 	press(&m, "?")
 	special(&m, tea.KeyDown)
 	special(&m, tea.KeyRight)
 	special(&m, tea.KeyShiftDown)
+	special(&m, tea.KeyEnter)
+	if m.guide.topicCount() != 0 || m.guide.page != jumpLesson {
+		t.Fatal("partial topic counted")
+	}
+	press(&m, "g")
 	if m.guide.topicCount() != 1 {
 		t.Fatal("extra topic not tracked")
 	}
 	special(&m, tea.KeyShiftTab)
-	if m.guide.route.query != "HOME" || m.guide.route.done != 3 {
+	if m.guide.route.query != "HOME" || m.guide.route.step != chooseHome {
 		t.Fatal("lost progress after topic")
 	}
 	press(&m, "enter")
@@ -191,7 +223,7 @@ func TestGuideFinaleFrames(t *testing.T) {
 	t.Setenv("NAV_REDUCE_MOTION", "")
 	m := fixture(t)
 	openGuide(t, &m)
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	followRoute(t, &m)
 	special(&m, tea.KeyEnter)
 	g := m.guide
@@ -229,7 +261,7 @@ func TestGuideReducedMotion(t *testing.T) {
 	t.Setenv("NAV_REDUCE_MOTION", "1")
 	m := fixture(t)
 	openGuide(t, &m)
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	followRoute(t, &m)
 	special(&m, tea.KeyEnter)
 	if m.guide != nil || m.selected != "" {
@@ -279,19 +311,19 @@ func TestGuideMovementKeys(t *testing.T) {
 			}
 		}
 		move(tea.KeyDown, "j")
-		if m.guide.moveCursor != 1 || !strings.Contains(m.View(), "↑  Move back") {
+		if m.guide.route.cursor != 1 || !strings.Contains(m.View(), "↑  Move back") {
 			t.Fatal("down", m.View())
 		}
 		move(tea.KeyUp, "k")
-		if m.guide.moveCursor != 0 || !strings.Contains(m.View(), "→  Open") {
+		if m.guide.route.cursor != 0 || !strings.Contains(m.View(), "→  Open") {
 			t.Fatal("up", m.View())
 		}
 		move(tea.KeyRight, "l")
-		if m.guide.route.folder != practiceChild || m.guide.route.done != 1 || !strings.Contains(m.View(), "~/Practice/Enter this folder") {
+		if m.guide.route.folder != practiceChild || m.guide.route.step != returnToRoot || !strings.Contains(m.View(), "~/Practice/Enter this folder") {
 			t.Fatal("enter folder", m.View())
 		}
 		move(tea.KeyLeft, "h")
-		if m.guide.route.folder != practiceRoot || m.guide.route.done != 2 {
+		if m.guide.route.folder != practiceRoot || m.guide.route.step != highlightSearch {
 			t.Fatal("return to parent", m.View())
 		}
 		special(&m, tea.KeyEsc)
@@ -307,12 +339,12 @@ func TestStandaloneGuideDefersRealListing(t *testing.T) {
 	if m.Init() != nil || m.loading || !strings.Contains(m.View(), "~/Practice") || strings.Contains(m.View(), "alpha") {
 		t.Fatal("tutorial opened the live directory", m.View())
 	}
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	followRoute(t, &m)
 	special(&m, tea.KeyShiftTab)
 	special(&m, tea.KeyDown)
 	special(&m, tea.KeyEnter)
-	if m.guide.route.query != "home" || m.guide.route.done != 3 || !strings.Contains(m.View(), "1 of 5") {
+	if m.guide.route.query != "home" || m.guide.route.step != chooseHome || !strings.Contains(m.View(), "1 of 5") {
 		t.Fatal("revisiting the arrow table reset the search", m.View())
 	}
 	if m.stamp != nil || m.watching || m.job != nil {
@@ -336,6 +368,7 @@ func TestStandaloneGuideDefersRealListing(t *testing.T) {
 
 func TestGuideTreeArrowsAndPicker(t *testing.T) {
 	m := fixture(t)
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 20})
 	for i := range 16 {
 		check(t, os.WriteFile(filepath.Join(m.target(), fmt.Sprintf("item%02d", i)), nil, 0600))
 	}
@@ -396,9 +429,7 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 			t.Fatalf("expected lesson %d", page)
 		}
 	}
-	special(&m, tea.KeyDown)
-	special(&m, tea.KeyUp)
-	next(browseLesson)
+	learnMovement(t, &m)
 	followRoute(t, &m)
 	press(&m, "?")
 	special(&m, tea.KeyDown)
@@ -419,11 +450,14 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	}
 	next(sortLesson)
 	step(&m, press(&m, ".")())
+	step(&m, press(&m, "s")())
 	next(treeLesson)
 	finishTree(t, &m, press(&m, "t"))
 	if press(&m, "S") != nil || press(&m, "c") != nil {
 		t.Fatal("exported during tour")
 	}
+	finishTree(t, &m, special(&m, tea.KeyRight))
+	finishTree(t, &m, special(&m, tea.KeyLeft))
 	next(commandsLesson)
 	press(&m, ":copy")
 	special(&m, tea.KeyDown)
@@ -432,7 +466,7 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	}
 	next(marksLesson)
 	press(&m, "mp")
-	if !strings.Contains(m.guide.feedback, "Would save") {
+	if !strings.Contains(m.guide.feedback, "Jump back") {
 		t.Fatal(m.guide.feedback)
 	}
 	press(&m, "Mproject")
@@ -440,7 +474,7 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 		t.Fatal(m.panel)
 	}
 	next(actionsLesson)
-	for _, key := range []string{"R", "o", "c"} {
+	for _, key := range []string{"R", "o", "c", "o", "R"} {
 		if press(&m, key) != nil {
 			t.Fatal("external action escaped")
 		}
@@ -460,7 +494,7 @@ func TestGuidePracticeIsReadOnly(t *testing.T) {
 	press(&m, "S")
 	press(&m, "y")
 	next(browseLesson)
-	if m.guide.topicCount() != extraTopics || m.guide.route.done != 3 {
+	if m.guide.topicCount() != extraTopics || m.guide.route.step != chooseHome {
 		t.Fatal("practice counts did not survive optional lessons")
 	}
 	special(&m, tea.KeyEsc)
@@ -513,7 +547,7 @@ func TestGuideExitDropsLateWork(t *testing.T) {
 func TestGuideMoreTopicsFolder(t *testing.T) {
 	m := fixture(t)
 	openGuide(t, &m)
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	special(&m, tea.KeyUp)
 	special(&m, tea.KeyRight)
 	if !m.guide.menu || m.guide.focus != int(jumpLesson) {
@@ -526,6 +560,7 @@ func TestGuideMoreTopicsFolder(t *testing.T) {
 		t.Fatal("walking past a preview did not enable it")
 	}
 	press(&m, "p")
+	special(&m, tea.KeyDown)
 	press(&m, "p")
 	press(&m, "?")
 	special(&m, tea.KeyUp)
@@ -559,7 +594,7 @@ func TestPracticeUsesBrowserRows(t *testing.T) {
 		check(t, os.MkdirAll(filepath.Join(root, path), 0700))
 	}
 	openGuide(t, &m)
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	compare := func(path, search string, cursor int) {
 		t.Helper()
 		dir := filepath.Join(root, path)
@@ -608,7 +643,7 @@ func TestPracticeDoesNotOpenRealDirectory(t *testing.T) {
 	check(t, os.Mkdir(real, 0700))
 	check(t, os.WriteFile(filepath.Join(real, "private"), []byte("untouched"), 0600))
 	openGuide(t, &m)
-	special(&m, tea.KeyEnter)
+	learnMovement(t, &m)
 	for _, key := range []string{"~", "o", "R", "c", "t", "p", "M", ":", "S", " "} {
 		if press(&m, key) != nil || m.selected != "" {
 			t.Fatal("practice dispatched a real action", key)
@@ -639,10 +674,10 @@ func TestPracticeDoesNotOpenRealDirectory(t *testing.T) {
 func TestGuidePromptsFollowCommands(t *testing.T) {
 	m := fixture(t)
 	openGuide(t, &m)
+	learnMovement(t, &m)
 	special(&m, tea.KeyEnter)
-	special(&m, tea.KeyEnter)
-	if !strings.Contains(m.View(), "Enter chooses it for your shell") || m.selected != "" {
-		t.Fatal("premature Enter should explain selection", m.View())
+	if !strings.Contains(m.View(), "Open the highlighted folder") || m.selected != "" {
+		t.Fatal("premature Enter must leave the next prompt visible", m.View())
 	}
 	next, _ := m.lessonAt(commandsLesson)
 	m = next.(model)
@@ -652,7 +687,7 @@ func TestGuidePromptsFollowCommands(t *testing.T) {
 			t.Fatalf("missing %q in %s", text, m.View())
 		}
 	}
-	expect("Press : to open")
+	expect("Open the command palette")
 	press(&m, ":")
 	expect("Type copy")
 	press(&m, "copy")
@@ -674,7 +709,132 @@ func TestGuidePromptsFollowCommands(t *testing.T) {
 	press(&m, "zzzzz")
 	expect("No matches")
 	special(&m, tea.KeyEnter)
-	expect("Press m to assign")
+	expect("Bookmark this folder")
 	press(&m, "m")
-	expect("Press p to use")
+	expect("Assign the letter p")
+}
+
+func TestGuideDetoursAndRecovery(t *testing.T) {
+	m := fixture(t)
+	openGuide(t, &m)
+	expect := func(want practiceStep, key string) {
+		t.Helper()
+		r := m.guide.route
+		if r.step != want || r.instruction().key != key || m.selected != "" {
+			t.Fatalf("expected step %d and %q, got %+v\n%s", want, key, r, m.View())
+		}
+	}
+	special(&m, tea.KeyRight)
+	expect(moveDown, "←")
+	special(&m, tea.KeyLeft)
+	special(&m, tea.KeyShiftDown)
+	expect(moveDown, "↑")
+	special(&m, tea.KeyUp)
+	expect(moveDown, "↓")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyEnter)
+	expect(moveUp, "↑")
+	special(&m, tea.KeyUp)
+	expect(openFirst, "→")
+	special(&m, tea.KeyRight)
+	special(&m, tea.KeyLeft)
+	press(&m, "G")
+	expect(highlightSearch, "↓")
+	special(&m, tea.KeyUp)
+	special(&m, tea.KeyRight)
+	expect(highlightSearch, "←")
+	special(&m, tea.KeyLeft)
+	special(&m, tea.KeyUp)
+	special(&m, tea.KeyDown)
+	expect(openSearch, "→")
+	special(&m, tea.KeyRight)
+	press(&m, "/ho")
+	expect(typeHome, "Type “me”")
+	press(&m, "x")
+	expect(typeHome, "Backspace")
+	special(&m, tea.KeyTab)
+	expect(typeHome, "/")
+	press(&m, "/")
+	special(&m, tea.KeyBackspace)
+	press(&m, "me")
+	expect(chooseHome, "Enter")
+	special(&m, tea.KeyBackspace)
+	special(&m, tea.KeyEnter)
+	expect(chooseHome, "Type “e”")
+	special(&m, tea.KeyLeft)
+	expect(chooseHome, "→")
+	special(&m, tea.KeyRight)
+	expect(chooseHome, "/")
+	press(&m, "/home")
+	expect(chooseHome, "Enter")
+	special(&m, tea.KeyEsc)
+	if m.guide != nil || m.selected != "" {
+		t.Fatal("detour escaped practice")
+	}
+}
+
+func TestOptionalLessonsGateEachPrompt(t *testing.T) {
+	m := fixture(t)
+	openGuide(t, &m)
+	for page := jumpLesson; int(page) < len(lessons); page++ {
+		next, _ := m.lessonAt(page)
+		m = next.(model)
+		for _, task := range lessons[page].steps {
+			special(&m, tea.KeyEnter)
+			special(&m, tea.KeyTab)
+			if m.guide.page != page || !m.guide.expects(task.key) || m.guide.practiced[page] ||
+				strings.Contains(m.View(), "Next topic") {
+				t.Fatalf("skipped %q in %s", task.key, m.View())
+			}
+			var cmd tea.Cmd
+			switch task.key {
+			case "↓":
+				cmd = special(&m, tea.KeyDown)
+			case "→":
+				cmd = special(&m, tea.KeyRight)
+			case "←":
+				cmd = special(&m, tea.KeyLeft)
+			case "Shift+↓":
+				cmd = special(&m, tea.KeyShiftDown)
+			default:
+				cmd = press(&m, strings.TrimPrefix(task.key, "Type "))
+			}
+			if m.mode == modeTree && cmd != nil {
+				finishTree(t, &m, cmd)
+			} else if m.loading {
+				step(&m, cmd())
+			}
+		}
+		if !m.guide.finished() || !m.guide.practiced[page] {
+			t.Fatalf("missing completion for %s\n%s", lessons[page].title, m.View())
+		}
+	}
+}
+
+func TestPracticePaletteAndBookmarkTypos(t *testing.T) {
+	m := fixture(t)
+	openGuide(t, &m)
+	next, _ := m.lessonAt(commandsLesson)
+	m = next.(model)
+	press(&m, ":open")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyEnter)
+	if m.guide.finished() || !strings.Contains(m.View(), "Clear the search") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyCtrlU)
+	press(&m, "copy")
+	special(&m, tea.KeyDown)
+	special(&m, tea.KeyEnter)
+	press(&m, "m")
+	press(&m, "pMwrong")
+	special(&m, tea.KeyEnter)
+	if m.guide.finished() || !strings.Contains(m.View(), "Clear the name") {
+		t.Fatal(m.View())
+	}
+	special(&m, tea.KeyCtrlU)
+	press(&m, "project")
+	if !m.guide.finished() || !strings.Contains(m.View(), "nav project") {
+		t.Fatal(m.View())
+	}
 }

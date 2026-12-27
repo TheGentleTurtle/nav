@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.3"
+const version = "1.5.4"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -60,7 +60,7 @@ Usage:
   nav --guide                Practice navigating folders
   nav -h, --help             Show this help
   nav -v, --version          Print version
-  nav -s, --setup            Connect your shell, choose icons and opt into the tutorial
+  nav -s, --setup            Set up your shell, icons and tutorial
   nav --uninstall --dry-run  Preview shell changes without editing files
   nav -u, --uninstall        Remove exact nav wrappers and uninstall via Homebrew
                              Keep settings and bookmarks

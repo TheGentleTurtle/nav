@@ -437,7 +437,7 @@ func (m model) directoryView(practice *guideState) string {
 	position := dimStyle.Render(m.detail) + "  " + posStyle.Render(pos)
 	if practice != nil && (m.height >= 4 || (!m.filtering && m.filter == "")) {
 		room := m.width - ansi.StringWidth(position) - 1
-		hint = practice.hintBar(m.entries, room)
+		hint = practice.hintBar(room)
 	} else {
 		hint = dimStyle.Render(hint)
 	}

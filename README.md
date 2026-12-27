@@ -17,7 +17,9 @@ The last page of [shell setup](#shell-setup) asks whether you want a tutorial. C
 
 ### Follow the practice folders
 
-Try `nav --guide` anywhere, even before shell setup. The arrow table opens inside `~/Practice`. Press **↓** to move the highlight and **↑** to move it back. Press **Enter** to continue or **→** to open the first practice folder directly. Instructions and progress appear on the bottom line. The folders exist only in memory. Even if you already have a folder named `~/Practice`, the exercise leaves it alone.
+Run `nav --guide` anywhere. The arrow table opens inside a virtual `~/Practice`. Follow the highlighted key on the bottom line. Each prompt advances when you do the action. You can explore along the way. If you take a wrong turn, the prompt shows how to get back.
+
+All nine steps run in memory, even if you already have a folder named `~/Practice`.
 
 ```text
 Practice/
@@ -34,12 +36,13 @@ Practice/
 
 | Step | What to do |
 |---|---|
+| Move | Press **↓** to move down one row, then **↑** to return to the first row. |
 | Open | Press **→** on **Enter this folder**. |
 | Return | Press **←** to go back to **Practice**. |
-| Search | Press **↓** then **→** to open **Find a folder by name**. Type `/home` to find **Home**. |
+| Search | Press **↓** then **→** to open **Find a folder by name**. Press **/** and type `home`. Use **Backspace** to fix a typo. |
 | Choose | Press **Enter** on **Home** to finish. In regular browsing this changes your shell directory. Here it only completes the exercise. |
 
-The counter tracks completed actions for the current session. Open **More topics** or press **?** to try eight optional exercises in your own folders, including previews, trees and bookmarks. A checkmark shows which topics you've tried. Choose **Practice folders** to resume where you left off. **Esc** closes the picker or leaves practice.
+The counter shows the current step. Open **More topics** or press **?** to try eight optional exercises in your own folders. Each teaches one feature at a time, from previews and trees to bookmarks and settings. Finish the actions to earn a checkmark, then press **Enter** for the next topic. Choose **Practice folders** to resume the main walkthrough. **Esc** closes the picker or leaves practice.
 
 Finishing plays a short animation, then restores your original selection. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
 
@@ -84,8 +87,8 @@ go build -o nav .
 
 Run `nav` for the first time or use `nav --setup` to repeat setup.
 
-1. **Connect your shell.** Automatic shows the file it will update for your shell, either `~/.zshrc`, `~/.bashrc` or `~/.config/fish/functions/nav.fish`. Manual prints the function for you to copy when setup finishes.
-2. **Folder icons.** Choose Nerd Font if you see a folder icon or Plain text if you see a box. Press **Enter** to save. **Esc** before saving cancels without changing files.
+1. **Shell setup.** Choose **Automatic** to add nav to the file shown for your shell. Choose **Manual** to copy the function yourself after setup.
+2. **Icons.** If any sample looks like a box or a blank, choose **Plain text**. If you see three icons, either option works. Press **Enter** to save or **Esc** to cancel before any files change.
 3. **Try the tutorial?** Choose **Yes** to start or **No** to finish. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup. Start the tutorial later with `nav --guide`.
 
 If you chose Manual, add the printed function to the indicated file. Open a new terminal and run `nav`.
@@ -208,7 +211,7 @@ To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{
 - Show hidden files (default)
 - Folders always on top
 - Sort mode (default): name / modified / size
-- Nerd Font icons — auto-detected on first run; toggle off if you see `??` boxes
+- Nerd Font icons — turn these off if you see boxes
 - Shortcut hints — `none` / `minimal` (default) / `full` — controls how much keyboard help is shown in the bottom status bars
 
 **Behavior**
@@ -225,7 +228,7 @@ To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{
 
 ### Nerd Font
 
-nav uses [Nerd Font](https://www.nerdfonts.com/) glyphs for file icons and the cursor pill. If your terminal isn't using a Nerd Font, those will render as `??` boxes. Two options:
+nav uses [Nerd Font](https://www.nerdfonts.com/) glyphs for file icons and the cursor pill. Setup tests the actual folder, file and Git icons. Terminals that support enlarged text show them at four times the usual size. Other terminals show the same characters on a high-contrast strip. If you see boxes, you can do either of the following.
 
 1. **Install a Nerd Font**: e.g. `brew install --cask font-jetbrains-mono-nerd-font`, then set it as your terminal's font in preferences.
 2. **Turn icons off** in nav's settings (`,` → Display → Nerd Font icons). nav still works perfectly — just no icons or rounded cursor ends.

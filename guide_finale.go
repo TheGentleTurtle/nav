@@ -112,8 +112,9 @@ var finaleInk = [...]lipgloss.Style{
 // Each cell samples two rows of the generated lettering. The surrounding
 // path characters fall in independent streams, leaving the logo clear.
 func finaleArt(width, height, ms int) []string {
+	progress := practiceRoute{step: routeComplete}.progress()
 	if width < 29 || height < 10 {
-		return []string{tourAccent.Render("~/nav"), tourDone.Render("4 / 4  Complete")}
+		return []string{tourAccent.Render("~/nav"), tourDone.Render(progress + "  Complete")}
 	}
 	w, h := min(width, 100), min(height, 32)
 	scale := min(1.0, float64(ms)/800)
@@ -122,7 +123,7 @@ func finaleArt(width, height, ms int) []string {
 	lh := max(1, (lw*len(logoBits)+logoWidth)/(2*logoWidth))
 	left, top := (w-lw)/2, (h-lh-3)/2
 	flash := (ms-750)*(w+12)/800 - 6
-	caption := "✓  4 / 4   Route complete"
+	caption := "✓  " + progress + "   Route complete"
 	lines := make([]string, h)
 	for y := range h {
 		if y == top+lh+1 && ms >= 600 {

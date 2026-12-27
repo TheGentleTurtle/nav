@@ -170,3 +170,46 @@ func TestSetupSkipKeepsInstallation(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupChoicesAndFontSample(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SHELL", "/bin/zsh")
+	m := setupFlowModel{width: 100, height: 28, nerdFont: true}
+	view := ansi.Strip(m.View())
+	if !strings.HasPrefix(view, "  \n  nav") || strings.ContainsAny(view, "╭╰│") ||
+		!strings.Contains(view, "Add nav to ~/.zshrc") || !strings.Contains(view, "Show code") {
+		t.Fatal("unexpected shell page", view)
+	}
+	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
+	for _, size := range [][2]int{{80, 24}, {25, 5}, {40, 10}, {100, 28}} {
+		setupStepMsg(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		raw := m.View()
+		plain := ansi.Strip(raw)
+		if !strings.Contains(plain, "Nerd Font") || !strings.Contains(plain, "Plain text") {
+			t.Fatalf("%v missing icon choice\n%s", size, plain)
+		}
+		for _, icon := range []string{iconFolder, iconFile, iconGit} {
+			if strings.Count(plain, icon) != 1 {
+				t.Fatalf("%v missing fallback glyph %q in %q", size, icon, plain)
+			}
+			large := "\x1b]66;s=4:w=2;" + icon + "\x1b\\"
+			if strings.Contains(raw, large) != (size[1] >= 12) {
+				t.Fatalf("%v invalid scaled sample %q", size, raw)
+			}
+		}
+		if size[0] >= 80 {
+			lines := strings.Split(plain, "\n")
+			if !strings.Contains(plain, "See icons? Either works.") || !strings.Contains(plain, "See a box? Choose this.") {
+				t.Fatal(plain)
+			}
+			for _, line := range lines {
+				if strings.Contains(line, "See a box?") && !strings.Contains(line, "Plain text") {
+					t.Fatal("missing icon advice detached from its choice", line)
+				}
+			}
+		}
+	}
+	if _, err := os.Stat(detectShellRC()); !os.IsNotExist(err) {
+		t.Fatal("icon test must not change the shell")
+	}
+}
