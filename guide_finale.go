@@ -14,11 +14,12 @@ import (
 // A single outstanding tick drives the scene. Elapsed time, rather than a
 // frame count, lets slow terminals skip frames without extending the wait.
 const (
-	revealStart    = 150 * time.Millisecond
-	revealEnd      = 850 * time.Millisecond
-	logoStart      = 1200 * time.Millisecond
-	logoWipe       = 350 * time.Millisecond
-	finaleDuration = 3450 * time.Millisecond
+	revealStart    = 500 * time.Millisecond
+	revealEnd      = 2100 * time.Millisecond
+	logoStart      = 3200 * time.Millisecond
+	logoWipe       = 800 * time.Millisecond
+	logoSlowdown   = 2
+	finaleDuration = logoStart + logoSlowdown*2400*time.Millisecond
 )
 
 type guideFinale struct {
@@ -39,7 +40,7 @@ func nextFinaleFrame(g *guideState) tea.Cmd {
 
 func (m model) startFinale() (tea.Model, tea.Cmd) {
 	if os.Getenv("NAV_REDUCE_MOTION") == "1" {
-		return m.exitGuide()
+		return m.finishPractice()
 	}
 	g := m.guide
 	g.finale = guideFinale{start: time.Now()}
@@ -94,9 +95,21 @@ func (m model) updateFinale(t finaleTick) (tea.Model, tea.Cmd) {
 	f := &m.guide.finale
 	f.elapsed = t.at.Sub(f.start)
 	if f.elapsed >= finaleDuration {
-		return m.exitGuide()
+		return m.finishPractice()
 	}
 	return m, nextFinaleFrame(m.guide)
+}
+
+// Skipping, reduced motion and normal playback all lead to the same
+// untimed reference page. A late snapshot or tick must never replace it.
+func (m model) finishPractice() (tea.Model, tea.Cmd) {
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.job, m.cancel, m.loading = nil, nil, false
+	m.guide.finale = guideFinale{}
+	m.guide.route.step = routeComplete
+	return m, nil
 }
 
 // Generated from macOS /usr/bin/banner -w 68 nav. Rotate its printed rows
@@ -255,6 +268,24 @@ func (m model) sweep(from, to string, progress float64) string {
 }
 
 func (m model) finaleView(g *guideState) string {
+	screen := m.finaleScene(g)
+	if m.height < 6 || m.width < 24 {
+		return screen
+	}
+	// Keep a stable skip hint while the folders and logo move behind it.
+	rows := strings.Split(screen, "\n")
+	footer := ""
+	if m.width >= 40 && g.finale.elapsed < logoStart {
+		footer = tourDone.Render("  ✓ Practice complete")
+		if m.err != "" {
+			footer = tourSoft.Render("  " + display(m.err))
+		}
+	}
+	rows[len(rows)-1] = columns(footer, keyHint("Space", "Skip")+"  ", m.width)
+	return strings.Join(rows, "\n")
+}
+
+func (m model) finaleScene(g *guideState) string {
 	t := g.finale.elapsed
 	var live string
 	if t < logoStart+logoWipe {
@@ -265,7 +296,12 @@ func (m model) finaleView(g *guideState) string {
 			under.fixOffset()
 		}
 		under.config.HintLevel = "none"
-		live = under.View()
+		if under.err != "" && len(under.entries) == 0 {
+			// The animation cannot handle retry keys. Keep the error visible.
+			live = frame(display(under.cwd)+"\n  "+display(under.err)+strings.Repeat("\n", max(0, m.height-2)), m.width, m.height)
+		} else {
+			live = under.View()
+		}
 	}
 	if t < revealEnd {
 		// Expand the search results around Home before changing folders.
@@ -278,7 +314,6 @@ func (m model) finaleView(g *guideState) string {
 			}
 		}
 		practice := route.browser(&m)
-		practice.flash = "✓  Practice complete"
 		if t <= revealStart {
 			return practice.View()
 		}
@@ -287,7 +322,8 @@ func (m model) finaleView(g *guideState) string {
 	if t < logoStart {
 		return live
 	}
-	art := finaleArt(m.width, m.height, int((t - logoStart).Milliseconds()))
+	// Slow the entire logo scene together, including the rain and glint.
+	art := finaleArt(m.width, m.height, int(((t - logoStart) / logoSlowdown).Milliseconds()))
 	lines := make([]string, m.height)
 	start := max(0, (m.height-len(art))/2)
 	indent := strings.Repeat(" ", max(0, (m.width-lipgloss.Width(strings.Join(art, "\n")))/2))

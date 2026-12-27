@@ -22,17 +22,26 @@ func (m setupFlowModel) layout() (indent string, width int) {
 func (m setupFlowModel) header(width int) string {
 	name := [...]string{"Shell setup", "Manual setup", "Folder icons", "Try the tutorial?"}[m.step]
 	number := [...]int{1, 1, 2, 3}[m.step]
+	return flowHeading(name, number, 3, width)
+}
+
+// Use the same heading and progress indicator throughout setup and practice.
+func flowHeading(name string, number, total, width int) string {
 	title := tourTitle.Render(name)
-	if width >= len(name)+17 {
+	if width >= ansi.StringWidth(name)+17 {
 		title = tourKey.Render(" nav ") + tourSoft.Render("  /  ") + title
 	}
-	counter := tourSoft.Render(fmt.Sprintf("%d / 3", number))
-	if width >= ansi.StringWidth(title)+24 {
+	counter := tourSoft.Render(fmt.Sprintf("%d / %d", number, total))
+	size := 3
+	if total > 3 {
+		size = 2
+	}
+	if width >= ansi.StringWidth(title)+total*(size+1)+12 {
 		var meter []string
-		for n := 1; n <= 3; n++ {
-			segment := tourSoft.Render("───")
+		for n := 1; n <= total; n++ {
+			segment := tourSoft.Render(strings.Repeat("─", size))
 			if n <= number {
-				segment = tourAccent.Render("━━━")
+				segment = tourAccent.Render(strings.Repeat("━", size))
 			}
 			meter = append(meter, segment)
 		}
@@ -44,7 +53,7 @@ func (m setupFlowModel) header(width int) string {
 	return columns(title, counter, width)
 }
 
-func setupKey(key, action string) string {
+func keyHint(key, action string) string {
 	return tourAccent.Render(key) + " " + tourSoft.Render(action)
 }
 
@@ -58,13 +67,13 @@ func (m setupFlowModel) controls(width int) string {
 	case stepTutorial:
 		enter, esc = "Select", "Skip"
 	}
-	left := setupKey("↑↓", "Choose") + "     " + setupKey("Enter", enter)
+	left := keyHint("↑↓", "Choose") + "     " + keyHint("Enter", enter)
 	if m.step == stepShowManual {
-		left = setupKey("Enter", enter)
+		left = keyHint("Enter", enter)
 	}
-	right := setupKey("Esc", esc)
+	right := keyHint("Esc", esc)
 	if ansi.StringWidth(left+right)+3 > width {
-		left = "↑↓  " + setupKey("Enter", enter)
+		left = "↑↓  " + keyHint("Enter", enter)
 	}
 	if ansi.StringWidth(left+right)+1 > width {
 		left = "↑↓  " + tourAccent.Render("Enter")
@@ -191,15 +200,15 @@ func (m setupFlowModel) manualRows(width int) []string {
 		rows = append(rows, code[offset:offset+visible]...)
 		rows = append(rows, "")
 	}
-	actions := setupKey("C", "Copy code") + "    " + setupKey("O", "Open "+filepath.Base(path))
+	actions := keyHint("C", "Copy code") + "    " + keyHint("O", "Open "+filepath.Base(path))
 	if ansi.StringWidth(actions) > width {
-		actions = setupKey("C", "Copy") + "  " + setupKey("O", "Open")
+		actions = keyHint("C", "Copy") + "  " + keyHint("O", "Open")
 	}
 	if visible > 0 && visible < len(code) {
 		if ansi.StringWidth(actions)+13 > width {
-			actions = setupKey("C", "Copy") + "  " + setupKey("O", "Open")
+			actions = keyHint("C", "Copy") + "  " + keyHint("O", "Open")
 		}
-		actions += "   " + setupKey("↑↓", "Scroll")
+		actions += "   " + keyHint("↑↓", "Scroll")
 	}
 	if m.notice != "" {
 		notice := tourDone.Render(m.notice)

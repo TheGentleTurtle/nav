@@ -108,6 +108,10 @@ func TestFirstRunPractice(t *testing.T) {
 	}
 	g := m.guide
 	step(&m, finaleTick{g, g.finale.start.Add(finaleDuration)})
+	if !strings.Contains(m.View(), "Tutorial complete") || m.guide == nil {
+		t.Fatal("missing completion page", m.View())
+	}
+	special(&m, tea.KeyEnter)
 	if m.guide != nil || m.cwd != root || m.selected != "" || m.offerGuide {
 		t.Fatal("practice did not restore browser")
 	}
@@ -229,7 +233,7 @@ func TestGuideFinaleFrames(t *testing.T) {
 	g := m.guide
 	for _, size := range [][2]int{{1, 1}, {20, 5}, {29, 10}, {40, 12}, {80, 24}, {145, 55}} {
 		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		for _, dt := range []time.Duration{0, revealStart, (revealStart + revealEnd) / 2, time.Second, logoStart + logoWipe/2, logoStart + time.Second, finaleDuration - time.Millisecond} {
+		for _, dt := range []time.Duration{0, revealStart, (revealStart + revealEnd) / 2, revealEnd, logoStart + logoWipe/2, logoStart + 2*time.Second, finaleDuration - time.Millisecond} {
 			if step(&m, finaleTick{g, g.finale.start.Add(dt)}) == nil {
 				t.Fatal("animation stopped early")
 			}
@@ -242,13 +246,17 @@ func TestGuideFinaleFrames(t *testing.T) {
 					t.Fatalf("%v overflow %q", size, line)
 				}
 			}
-			if size[0] >= 80 && dt == time.Second && (!strings.Contains(screen, "alpha") || strings.Contains(screen, "~/Practice")) {
+			if size[0] >= 80 && dt == revealEnd && (!strings.Contains(screen, "alpha") || strings.Contains(screen, "~/Practice")) {
 				t.Fatal("expected the real folder before the logo", screen)
 			}
-			if size[0] >= 80 && dt == logoStart+time.Second && (!strings.Contains(screen, "Route complete") || !strings.Contains(screen, "█")) {
+			if size[0] >= 80 && dt == logoStart+2*time.Second && (!strings.Contains(screen, "Route complete") || !strings.Contains(screen, "█")) {
 				t.Fatal(screen)
 			}
 		}
+	}
+	special(&m, tea.KeySpace)
+	if m.guide == nil || m.guide.finale.active() || !strings.Contains(m.View(), "Tutorial complete") {
+		t.Fatal("skip should stop at the reference page", m.View())
 	}
 	special(&m, tea.KeyEnter)
 	if m.guide != nil || m.selected != "" {
@@ -267,8 +275,12 @@ func TestGuideReducedMotion(t *testing.T) {
 	learnMovement(t, &m)
 	followRoute(t, &m)
 	special(&m, tea.KeyEnter)
+	if m.guide == nil || m.guide.finale.active() || !strings.Contains(m.View(), "Tutorial complete") {
+		t.Fatal("reduced motion should show help immediately", m.View())
+	}
+	special(&m, tea.KeyEsc)
 	if m.guide != nil || m.selected != "" {
-		t.Fatal("reduced motion should return immediately")
+		t.Fatal("exiting completion must not select a path")
 	}
 }
 
@@ -584,7 +596,7 @@ func BenchmarkGuideFinale(b *testing.B) {
 
 // Compare the practice screen with a real browser pointed at an identical
 // fixture. Styling, selection, scrolling and the search prompt must match
-// byte for byte. Only the keyboard hint on the last line changes.
+// byte for byte above the tutorial controls, including at compact sizes.
 func TestPracticeUsesBrowserRows(t *testing.T) {
 	m := fixture(t)
 	root := filepath.Join(os.Getenv("HOME"), "Practice")
@@ -605,9 +617,16 @@ func TestPracticeUsesBrowserRows(t *testing.T) {
 		check(t, err)
 		for _, icons := range []bool{false, true} {
 			m.config.NerdFont = icons
-			for _, size := range [][2]int{{80, 24}, {34, 8}, {22, 5}} {
+			for _, size := range [][2]int{{80, 24}, {40, 14}, {34, 8}, {22, 5}} {
 				step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				real := model{cwd: dir, allEntries: entries, entries: entries, config: m.config, width: m.width, height: m.height}
+				height := m.height
+				if m.width >= 38 && m.height >= 14 {
+					height = len(entries) + 2 // path, rows and status
+					if path == practiceSearch.Name() {
+						height++ // reserved search input
+					}
+				}
+				real := model{cwd: dir, allEntries: entries, entries: entries, config: m.config, width: m.width, height: height}
 				if search != "" {
 					press(&real, "/"+search)
 				}
@@ -615,10 +634,10 @@ func TestPracticeUsesBrowserRows(t *testing.T) {
 				real.fixOffset()
 				want := strings.Split(real.View(), "\n")
 				got := strings.Split(m.View(), "\n")
-				if len(got) != len(want) || strings.Join(got[:len(got)-1], "\n") != strings.Join(want[:len(want)-1], "\n") {
+				if len(got) < len(want) || strings.Join(got[:len(want)-1], "\n") != strings.Join(want[:len(want)-1], "\n") {
 					t.Fatalf("practice differs at %v icons=%t\n%s\nwant\n%s", size, icons, m.View(), real.View())
 				}
-				bar := ansi.Strip(got[len(got)-1])
+				bar := ansi.Strip(strings.Join(got[len(want)-1:], "\n"))
 				if strings.Contains(bar, "…") || (m.width >= 30 && !strings.Contains(bar, m.guide.route.progress())) {
 					t.Fatal("clipped hint or missing progress", m.View())
 				}
@@ -869,12 +888,15 @@ func TestStandaloneFinaleTransition(t *testing.T) {
 	if !strings.Contains(m.View(), "alpha/") || strings.Contains(m.View(), "~/Practice") || strings.Contains(m.View(), ".hidden") {
 		t.Fatal("wrong folder preview", m.View())
 	}
-	step(&m, finaleTick{g, g.finale.start.Add(logoStart + time.Second)})
+	step(&m, finaleTick{g, g.finale.start.Add(logoStart + 2*time.Second)})
 	if !strings.Contains(m.View(), "Route complete") || strings.Contains(m.View(), "alpha/") {
 		t.Fatal("expected logo after real folder", m.View())
 	}
+	if special(&m, tea.KeyEnter) != nil || m.selected != "" || !strings.Contains(m.View(), "Tutorial complete") {
+		t.Fatal("skip must show the reference without selecting a path")
+	}
 	if special(&m, tea.KeyEnter) == nil || m.selected != "" {
-		t.Fatal("skip must quit without selecting a path")
+		t.Fatal("finish must quit without selecting a path")
 	}
 }
 
@@ -910,7 +932,112 @@ func TestStandaloneFinaleSkipAndReadFailure(t *testing.T) {
 	if !strings.Contains(m.View(), "Folder unavailable") {
 		t.Fatal(m.View())
 	}
-	if step(&m, finaleTick{g, g.finale.start.Add(finaleDuration)}) == nil || m.selected != "" {
+	if step(&m, finaleTick{g, g.finale.start.Add(finaleDuration)}) != nil || m.selected != "" || !strings.Contains(m.View(), "Tutorial complete") {
 		t.Fatal("unreadable folder stalled completion")
+	}
+}
+
+func TestGuideCompletionHelpAndLinks(t *testing.T) {
+	t.Setenv("NAV_REDUCE_MOTION", "1")
+	m := fixture(t)
+	before := m.View()
+	openGuide(t, &m)
+	learnMovement(t, &m)
+	followRoute(t, &m)
+	if !strings.Contains(m.View(), "press ? for help") {
+		t.Fatal("missing help hint after search", m.View())
+	}
+	special(&m, tea.KeyEnter)
+	view := m.View()
+	for _, want := range []string{"Tutorial complete", "Open help while browsing", "nav --guide", "nav --help", docsURL, projectURL} {
+		if !strings.Contains(ansi.Strip(view), want) {
+			t.Fatalf("missing %q on completion\n%s", want, view)
+		}
+	}
+	if !strings.Contains(view, ansi.SetHyperlink(docsURL)) || !strings.Contains(view, ansi.SetHyperlink(projectURL)) ||
+		strings.Count(view, ansi.ResetHyperlink()) != 2 {
+		t.Fatal("missing or unclosed terminal link")
+	}
+	for _, msg := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("enter")},
+		{Type: tea.KeyRunes, Runes: []rune("?"), Paste: true},
+		{Type: tea.KeyRunes, Runes: []rune("o")},
+		{Type: tea.KeyRunes, Runes: []rune("c")},
+	} {
+		if step(&m, msg) != nil || m.View() != view {
+			t.Fatal("completion dispatched an unrelated action", msg)
+		}
+	}
+	press(&m, "?")
+	if m.mode != modeHelp || !strings.Contains(m.View(), "Commands & bookmarks") || !strings.Contains(m.View(), "nav --guide") {
+		t.Fatal("completion did not open keyboard help", m.View())
+	}
+	special(&m, tea.KeyDown)
+	if m.helpScroll != 1 {
+		t.Fatal("cannot scroll help")
+	}
+	special(&m, tea.KeyEsc)
+	if m.View() != view {
+		t.Fatal("closing help did not return to completion", m.View())
+	}
+	special(&m, tea.KeyEnter)
+	if m.guide != nil || m.View() != before || m.selected != "" {
+		t.Fatal("completion leaked into the original browser", m.View())
+	}
+}
+
+func TestGuideCompletionSizes(t *testing.T) {
+	fixture(t)
+	m := standaloneGuide()
+	m.guide.route.step = routeComplete
+	for _, w := range []int{1, 8, 17, 22, 36, 42, 50, 55, 60, 80, 145} {
+		for _, h := range []int{1, 4, 5, 7, 8, 10, 12, 14, 24} {
+			step(&m, tea.WindowSizeMsg{Width: w, Height: h})
+			view := m.View()
+			if !utf8.ValidString(view) || strings.Count(view, "\n") >= h {
+				t.Fatalf("invalid completion frame %dx%d\n%q", w, h, view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) > w {
+					t.Fatalf("completion overflow %dx%d %q", w, h, line)
+				}
+			}
+			if w >= 17 && h >= 5 {
+				if !strings.Contains(view, "Enter") || !strings.Contains(view, "?") ||
+					!strings.Contains(view, ansi.SetHyperlink(docsURL)) ||
+					!strings.Contains(view, ansi.SetHyperlink(projectURL)) ||
+					strings.Count(view, ansi.ResetHyperlink()) != 2 {
+					t.Fatalf("missing controls or links at %dx%d\n%q", w, h, view)
+				}
+			}
+		}
+	}
+}
+
+func TestFinaleSlowPlaybackAndLateResults(t *testing.T) {
+	t.Setenv("NAV_REDUCE_MOTION", "")
+	fixture(t)
+	m := standaloneGuide()
+	learnMovement(t, &m)
+	followRoute(t, &m)
+	special(&m, tea.KeyEnter)
+	g := m.guide
+	snapshot := m.finaleSnapshot()
+	if finaleDuration < 7*time.Second || revealEnd-revealStart < 1500*time.Millisecond ||
+		logoWipe < 700*time.Millisecond || logoSlowdown < 2 {
+		t.Fatal("all phases of the animation should be slower")
+	}
+	step(&m, finaleTick{g, g.finale.start.Add(4 * time.Second)})
+	if !g.finale.active() || !strings.Contains(m.View(), "Skip") {
+		t.Fatal("expected the slower, skippable animation")
+	}
+	special(&m, tea.KeySpace)
+	finished := m.View()
+	if m.job != nil || g.finale.active() || !strings.Contains(finished, "Tutorial complete") {
+		t.Fatal("skip did not release the folder preview", finished)
+	}
+	step(&m, snapshot())
+	if step(&m, finaleTick{g, time.Now()}) != nil || m.View() != finished || m.selected != "" {
+		t.Fatal("stale finale message replaced the reference screen")
 	}
 }

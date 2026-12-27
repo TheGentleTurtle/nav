@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.5"
+const version = "1.5.6"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.

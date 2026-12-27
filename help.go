@@ -9,6 +9,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+const (
+	projectURL = "https://github.com/TheGentleTurtle/nav"
+	docsURL    = projectURL + "#keys"
+)
+
 type helpEntry struct {
 	key  string
 	desc string
@@ -30,7 +35,8 @@ func helpSections() []helpSection {
 			{"b", "Browse bookmarks · Ctrl+D removes"},
 		}},
 		{"From your shell", []helpEntry{
-			{"nav --setup", "Connect your shell and choose icons"},
+			{"nav --guide", "Replay the folder tutorial"},
+			{"nav --setup", "Set up your shell and icons"},
 			{"nav --uninstall", "Remove exact wrappers and nav · add --dry-run to preview"},
 			{"nav --help", "Show all shell options"},
 		}},
@@ -106,8 +112,9 @@ func renderedHelpLines() []string {
 	lines = append(lines, "")
 	lines = append(lines, "  "+titleStyle.Render("nav v"+version+" — terminal directory navigator"))
 	lines = append(lines, "  "+linkStyle.Render("https://getnav.dev"))
-	lines = append(lines, "  "+subStyle.Render("Source:  ")+linkStyle.Render("https://github.com/TheGentleTurtle/nav"))
-	lines = append(lines, "  "+subStyle.Render("Issues:  ")+linkStyle.Render("https://github.com/TheGentleTurtle/nav/issues"))
+	lines = append(lines, "  "+subStyle.Render("Docs    ")+linkStyle.Render(docsURL))
+	lines = append(lines, "  "+subStyle.Render("GitHub  ")+linkStyle.Render(projectURL))
+	lines = append(lines, "  "+subStyle.Render("Issues  ")+linkStyle.Render(projectURL+"/issues"))
 	lines = append(lines, "")
 	for _, sec := range helpSections() {
 		lines = append(lines, "  "+sectionStyle.Render(sec.title))

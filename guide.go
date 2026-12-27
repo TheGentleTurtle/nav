@@ -207,12 +207,27 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Paste || k.Alt {
 		return m, nil
 	}
-	if g.finale.active() {
-		return m.exitGuide()
-	}
 	// A burst of typed letters such as "enter" is text, never a special key.
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
 		key = "text"
+	}
+	if g.finale.active() {
+		if key == "esc" || key == "q" {
+			return m.exitGuide()
+		}
+		return m.finishPractice()
+	}
+	if g.route.step == routeComplete {
+		if m.mode == modeHelp {
+			return m.updateHelp(key)
+		}
+		switch key {
+		case "?":
+			m.helpFrom, m.mode, m.helpScroll = modeNormal, modeHelp, 0
+		case "enter", "esc", "q":
+			return m.exitGuide()
+		}
+		return m, nil
 	}
 	if g.menu {
 		switch key {

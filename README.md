@@ -17,7 +17,7 @@ The last page of [shell setup](#shell-setup) asks whether you want a tutorial. C
 
 ### Follow the practice folders
 
-Run `nav --guide` anywhere. The arrow table opens inside a virtual `~/Practice`. Follow the highlighted key on the bottom line. Each prompt advances when you do the action. You can explore along the way. If you take a wrong turn, the prompt shows how to get back.
+Run `nav --guide` anywhere. The arrow table opens inside a virtual `~/Practice`. Follow the highlighted key below the folder list. The progress bar shows your current step, and the arrow table highlights the matching Vim key. Each prompt advances when you do the action. You can explore along the way. If you take a wrong turn, the prompt shows how to get back.
 
 All nine steps run in memory, even if you already have a folder named `~/Practice`.
 
@@ -42,9 +42,11 @@ Practice/
 | Search | Press **↓** then **→** to open **Find a folder by name**. Press **/** and type `home`. Use **Backspace** to fix a typo. |
 | Choose | Press **Enter** on **Home** to finish. In regular browsing this changes your shell directory. Here it only completes the exercise. |
 
-The counter shows the current step. Open **More topics** or press **?** to try eight optional exercises in your own folders. Each teaches one feature at a time, from previews and trees to bookmarks and settings. Finish the actions to earn a checkmark, then press **Enter** for the next topic. Choose **Practice folders** to resume the main walkthrough. **Esc** closes the picker or leaves practice.
+Open **More topics** or press **?** to try eight optional exercises in your own folders. Each teaches one feature at a time, from previews and trees to bookmarks and settings. Finish the actions to earn a checkmark, then press **Enter** for the next topic. Choose **Practice folders** to resume the main walkthrough. **Esc** closes the picker or leaves practice.
 
-After you choose **Home**, the practice folders give way to a read-only glimpse of your current directory, then the nav logo appears. If you started in the browser, your original selection returns. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
+After you choose **Home**, the practice folders give way to a read-only glimpse of your current directory, then the nav logo appears. The sequence takes eight seconds. Press **Space** to skip to the final page, or run `NAV_REDUCE_MOTION=1 nav --guide` to turn off the animation.
+
+The final page stays open so you can follow the [keyboard reference](#keys) or [GitHub](https://github.com/TheGentleTurtle/nav) links. Press **?** to open help, just as you would while browsing. **Esc** closes help. Press **Enter** on the final page to return to your original selection or finish standalone practice.
 
 Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. If you added the shell function without running setup, your first regular launch shows a smaller reminder. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
 
