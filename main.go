@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.5.4"
+const version = "1.5.5"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -207,8 +207,8 @@ func main() {
 }
 
 func standaloneGuide() model {
-	// The core tutorial is entirely virtual. Read a live listing only
-	// when the user opens an optional topic that needs one.
+	// The core tutorial is virtual. Read a live listing only for an
+	// optional topic or the transition at the end of practice.
 	m := browserDefaults()
 	m.guide = &guideState{standalone: true}
 	return m

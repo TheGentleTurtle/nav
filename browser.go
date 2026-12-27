@@ -386,6 +386,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case finaleTick:
 		return m.updateFinale(v)
+	case finaleListing:
+		return m.acceptFinaleListing(v)
 	case pollDirectory:
 		if v.path == m.cwd && !sameDirectory(v.info, m.stamp) && m.mode == modeNormal && m.panel.kind == closed && !m.loading && !m.searching && !m.filtering && m.err == "" {
 			reload := m.navigate(m.cwd)

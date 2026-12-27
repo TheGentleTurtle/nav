@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestSetupOpensPracticeAfterReinstall(t *testing.T) {
 	check(t, replaceFile(dataPath("bookmarks.json"), nil, []byte("{}\n")))
 	m := setupFlowModel{nerdFont: loadConfig().NerdFont}
 	setupStepMsg(&m, tea.WindowSizeMsg{Width: 75, Height: 22})
-	if view := m.View(); !strings.Contains(view, "~/.zshrc") || !strings.Contains(view, "Automatic") {
+	if view := m.View(); !strings.Contains(view, "~/.zshrc") || !strings.Contains(view, "Set up automatically") {
 		t.Fatal(view)
 	}
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
@@ -176,8 +177,9 @@ func TestSetupChoicesAndFontSample(t *testing.T) {
 	t.Setenv("SHELL", "/bin/zsh")
 	m := setupFlowModel{width: 100, height: 28, nerdFont: true}
 	view := ansi.Strip(m.View())
-	if !strings.HasPrefix(view, "  \n  nav") || strings.ContainsAny(view, "╭╰│") ||
-		!strings.Contains(view, "Add nav to ~/.zshrc") || !strings.Contains(view, "Show code") {
+	if !strings.Contains(view, "Shell setup") || strings.ContainsAny(view, "╭╰│") ||
+		!strings.Contains(view, "runs cd") || !strings.Contains(view, "adds a function to ~/.zshrc") ||
+		!strings.Contains(view, "Copy the function into ~/.zshrc yourself") {
 		t.Fatal("unexpected shell page", view)
 	}
 	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
@@ -212,4 +214,110 @@ func TestSetupChoicesAndFontSample(t *testing.T) {
 	if _, err := os.Stat(detectShellRC()); !os.IsNotExist(err) {
 		t.Fatal("icon test must not change the shell")
 	}
+}
+
+func TestSetupConsistentControls(t *testing.T) {
+	t.Setenv("SHELL", "/bin/zsh")
+	m := setupFlowModel{width: 80, height: 24}
+	for _, page := range []setupStep{stepWrapper, stepNerdFont, stepTutorial} {
+		m.step = page
+		view := ansi.Strip(m.View())
+		rows := strings.Split(view, "\n")
+		if len(rows) != 14 || !strings.Contains(rows[1], "nav") ||
+			!strings.Contains(rows[12], "────") || !strings.HasPrefix(rows[13], "  ↑↓ Choose") {
+			t.Fatal("inconsistent setup spacing", view)
+		}
+		if page == stepTutorial && (!strings.Contains(view, "Yes, show me around") ||
+			!strings.Contains(view, "No, skip for now") || !strings.Contains(view, "nav --guide")) {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestManualCopyOpenAndScroll(t *testing.T) {
+	for _, shell := range []string{"zsh", "bash", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "test home")
+			t.Setenv("HOME", home)
+			t.Setenv("SHELL", "/bin/"+shell)
+			t.Setenv("PATH", home)
+			check(t, os.MkdirAll(filepath.Dir(detectShellRC()), 0700))
+			check(t, os.WriteFile(detectShellRC(), []byte("# unchanged\n"), 0600))
+			check(t, os.WriteFile(filepath.Join(home, "pbcopy"), []byte("#!/bin/sh\n/bin/cat > \"$HOME/copied\"\n"), 0700))
+			check(t, os.WriteFile(filepath.Join(home, "open"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/opened\"\n"), 0700))
+
+			m := setupFlowModel{width: 80, height: 24}
+			runeKey := func(key string) tea.Cmd {
+				return setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+			}
+			if runeKey("c") != nil || runeKey("O") != nil {
+				t.Fatal("manual controls active on another page")
+			}
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyDown})
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
+			view := ansi.Strip(m.View())
+			if !strings.Contains(view, "C Copy code") || !strings.Contains(view, "O Open "+filepath.Base(detectShellRC())) {
+				t.Fatal(view)
+			}
+			for i, row := range strings.Split(view, "\n") {
+				if strings.Contains(row, "C Copy code") && (i == 0 || strings.TrimSpace(strings.Split(view, "\n")[i-1]) != "") {
+					t.Fatal("missing gap after code", view)
+				}
+			}
+			if setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c"), Paste: true}) != nil ||
+				setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o"), Alt: true}) != nil {
+				t.Fatal("unsafe input dispatched an external command")
+			}
+			setupStepMsg(&m, tea.WindowSizeMsg{Width: 45, Height: 13})
+			for range 100 {
+				setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyDown})
+			}
+			if m.codeOffset == 0 || !strings.Contains(m.View(), "# --- end nav ---") || !strings.Contains(m.View(), "Scroll") {
+				t.Fatal("cannot reach end of preview", m.View())
+			}
+			setupStepMsg(&m, runeKey("C")())
+			if !m.copied || !strings.Contains(m.View(), "✓ Copied") || contents(t, filepath.Join(home, "copied")) != wrapperFor(shell)+"\n" {
+				t.Fatal("clipboard differs from the complete function", m.View())
+			}
+			setupStepMsg(&m, tea.WindowSizeMsg{Width: 110, Height: 36})
+			if m.codeOffset != 0 || !strings.Contains(m.View(), "# --- nav - terminal") {
+				t.Fatal("offset not clamped after resize", m.View())
+			}
+			slowCopy := runeKey("c")
+			setupStepMsg(&m, runeKey("o")())
+			setupStepMsg(&m, slowCopy())
+			if !strings.Contains(m.View(), "✓ Opened") || contents(t, filepath.Join(home, "opened")) != "-t\n"+detectShellRC()+"\n" {
+				t.Fatal("incorrect editor action or stale status", m.View())
+			}
+			if contents(t, detectShellRC()) != "# unchanged\n" {
+				t.Fatal("manual action modified the shell file")
+			}
+			late := runeKey("O")
+			setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
+			setupStepMsg(&m, late())
+			if m.step != stepNerdFont || strings.Contains(m.View(), "Opened") || runeKey("c") != nil {
+				t.Fatal("late manual action leaked into next step")
+			}
+		})
+	}
+}
+
+func TestManualFailuresStayInline(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	t.Setenv("SHELL", "/bin/zsh")
+	m := setupFlowModel{step: stepShowManual, manual: true, width: 84, height: 24}
+	try := func(key rune, want string) {
+		t.Helper()
+		cmd := setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		setupStepMsg(&m, cmd())
+		if !m.noticeFailed || !strings.Contains(m.View(), want) || m.err != nil || m.stopped || m.copied {
+			t.Fatal(m.View())
+		}
+	}
+	try('C', "Copy failed")
+	try('o', "No .zshrc yet")
+	check(t, os.Symlink("other", detectShellRC()))
+	try('O', "link or special file")
 }

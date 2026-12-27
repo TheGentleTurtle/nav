@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,6 +24,11 @@ type setupFlowModel struct {
 	cursor        int
 	stopped       bool
 	manual        bool
+	codeOffset    int
+	manualAction  uint64
+	notice        string
+	noticeFailed  bool
+	copied        bool
 	nerdFont      bool
 	wrapperMsg    string
 	err           error
@@ -42,6 +48,30 @@ func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width, m.height = size.Width, size.Height
+		if m.step == stepShowManual {
+			m.scrollCode(0)
+		}
+		return m, nil
+	}
+	if result, ok := msg.(manualResult); ok {
+		if m.step != stepShowManual {
+			return m, nil
+		}
+		if result.copy && result.err == nil {
+			m.copied = true
+		}
+		// A slow copy must not replace the status of a later open.
+		if m.manualAction == result.id {
+			m.noticeFailed = result.err != nil
+			switch {
+			case result.err != nil:
+				m.notice = display(result.err.Error())
+			case result.copy:
+				m.notice = "✓ Copied"
+			default:
+				m.notice = "✓ Opened"
+			}
+		}
 		return m, nil
 	}
 	key, ok := msg.(tea.KeyMsg)
@@ -54,8 +84,20 @@ func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopped = true
 		return m, tea.Quit
 	case "k", "up", "j", "down":
-		if m.step != stepShowManual {
+		if m.step == stepShowManual {
+			if key.String() == "k" || key.String() == "up" {
+				m.scrollCode(-1)
+			} else {
+				m.scrollCode(1)
+			}
+		} else {
 			m.cursor = 1 - m.cursor
+		}
+	case "c", "C", "o", "O":
+		if m.step == stepShowManual {
+			m.manualAction++
+			m.notice = ""
+			return m, manualCommand(m.manualAction, key.String() == "c" || key.String() == "C")
 		}
 	case "y", "Y", "n", "N":
 		if m.step == stepNerdFont || m.step == stepTutorial {
@@ -78,6 +120,43 @@ func (m setupFlowModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// Copy the original function, never the wrapped or scrolled preview. The
+// editor opens an existing regular file as text. Manual setup never writes it.
+type manualResult struct {
+	id   uint64
+	copy bool
+	err  error
+}
+
+func manualCommand(id uint64, copying bool) tea.Cmd {
+	path, code := detectShellRC(), wrapperFor(detectShell())
+	return func() tea.Msg {
+		result := manualResult{id: id, copy: copying}
+		if copying {
+			if err := copyToClipboard(code + "\n"); err != nil {
+				result.err = fmt.Errorf("Copy failed. Press C to retry.")
+			}
+			return result
+		}
+		if !filepath.IsAbs(path) {
+			result.err = fmt.Errorf("Home directory unavailable")
+			return result
+		}
+		info, err := os.Lstat(path)
+		switch {
+		case os.IsNotExist(err):
+			result.err = fmt.Errorf("No %s yet. Save the code there.", filepath.Base(path))
+		case err != nil:
+			result.err = fmt.Errorf("Cannot read %s", filepath.Base(path))
+		case !info.Mode().IsRegular():
+			result.err = fmt.Errorf("Open %s yourself. It is a link or special file.", filepath.Base(path))
+		case exec.Command("open", "-t", path).Run() != nil:
+			result.err = fmt.Errorf("Could not open %s in a text editor", filepath.Base(path))
+		}
+		return result
+	}
 }
 
 // The icon choice saves setup. The tutorial is optional, so skipping

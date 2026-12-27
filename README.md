@@ -6,7 +6,7 @@ Browse folders with the keyboard and press Enter to take your shell there. Press
 
 ## First time using nav?
 
-The last page of [shell setup](#shell-setup) asks whether you want a tutorial. Choose **Yes** to try the keys in a virtual folder or **No** to finish setup. Replay it anytime with `nav --guide`.
+The last page of [shell setup](#shell-setup) asks whether you want a tutorial. Choose **Yes, show me around** to try the keys in a virtual folder or **No, skip for now** to finish setup. Replay it anytime with `nav --guide`.
 
 | Arrow | Vim | Action |
 |:-----:|:---:|--------|
@@ -44,7 +44,7 @@ Practice/
 
 The counter shows the current step. Open **More topics** or press **?** to try eight optional exercises in your own folders. Each teaches one feature at a time, from previews and trees to bookmarks and settings. Finish the actions to earn a checkmark, then press **Enter** for the next topic. Choose **Practice folders** to resume the main walkthrough. **Esc** closes the picker or leaves practice.
 
-Finishing plays a short animation, then restores your original selection. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
+After you choose **Home**, the practice folders give way to a read-only glimpse of your current directory, then the nav logo appears. If you started in the browser, your original selection returns. Standalone `nav --guide` returns to your shell. Press any key to skip the animation, or run `NAV_REDUCE_MOTION=1 nav --guide` to disable it.
 
 Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. If you added the shell function without running setup, your first regular launch shows a smaller reminder. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
 
@@ -87,11 +87,13 @@ go build -o nav .
 
 Run `nav` for the first time or use `nav --setup` to repeat setup.
 
-1. **Shell setup.** Choose **Automatic** to add nav to the file shown for your shell. Choose **Manual** to copy the function yourself after setup.
+1. **Shell setup.** A shell function lets nav run `cd` when you choose a folder. **Set up automatically** writes the function to the file shown. **Set up manually** leaves the file for you to edit.
 2. **Icons.** If any sample looks like a box or a blank, choose **Plain text**. If you see three icons, either option works. Press **Enter** to save or **Esc** to cancel before any files change.
-3. **Try the tutorial?** Choose **Yes** to start or **No** to finish. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup. Start the tutorial later with `nav --guide`.
+3. **Try the tutorial?** Choose **Yes, show me around** to practice or **No, skip for now** to finish. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup. Start the tutorial later with `nav --guide`.
 
-If you chose Manual, add the printed function to the indicated file. Open a new terminal and run `nav`.
+**Manual setup** shows the function for your shell. Use **↑ ↓** to scroll if needed. Press **C** to copy the entire function. A checkmark confirms the copy next to the controls. Press **O** to open the file in your text editor, then paste and save. If the file is missing, save a new file at the path shown. The shortcut leaves symlinks and special files alone.
+
+Press **Enter** to continue setup. Once setup is complete, open a new terminal and run `nav`.
 
 **Upgrading an older wrapper?** Run `nav --setup` again. The updated functions preserve spaces, shell punctuation, and embedded or trailing newlines. Automatic setup recognizes the original and current managed blocks. It refuses ambiguous markers, customized blocks, symlinked destination files, and unrelated Fish function files. For custom startup files, use Manual or copy the matching function from `nav --help`.
 

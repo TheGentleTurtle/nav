@@ -3,11 +3,217 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
+
+// Keep the title, progress and controls aligned across pages. Allow enough
+// space for the full shell function in a wide terminal.
+func (m setupFlowModel) layout() (indent string, width int) {
+	if m.width >= 38 {
+		indent = "  "
+	}
+	return indent, max(1, min(84, m.width-2*len(indent)))
+}
+
+func (m setupFlowModel) header(width int) string {
+	name := [...]string{"Shell setup", "Manual setup", "Folder icons", "Try the tutorial?"}[m.step]
+	number := [...]int{1, 1, 2, 3}[m.step]
+	title := tourTitle.Render(name)
+	if width >= len(name)+17 {
+		title = tourKey.Render(" nav ") + tourSoft.Render("  /  ") + title
+	}
+	counter := tourSoft.Render(fmt.Sprintf("%d / 3", number))
+	if width >= ansi.StringWidth(title)+24 {
+		var meter []string
+		for n := 1; n <= 3; n++ {
+			segment := tourSoft.Render("───")
+			if n <= number {
+				segment = tourAccent.Render("━━━")
+			}
+			meter = append(meter, segment)
+		}
+		counter = strings.Join(meter, " ") + "  " + counter
+	}
+	if width < ansi.StringWidth(title)+7 {
+		return title
+	}
+	return columns(title, counter, width)
+}
+
+func setupKey(key, action string) string {
+	return tourAccent.Render(key) + " " + tourSoft.Render(action)
+}
+
+func (m setupFlowModel) controls(width int) string {
+	enter, esc := "Continue", "Cancel"
+	switch m.step {
+	case stepShowManual:
+		enter = "Next"
+	case stepNerdFont:
+		enter = "Save"
+	case stepTutorial:
+		enter, esc = "Select", "Skip"
+	}
+	left := setupKey("↑↓", "Choose") + "     " + setupKey("Enter", enter)
+	if m.step == stepShowManual {
+		left = setupKey("Enter", enter)
+	}
+	right := setupKey("Esc", esc)
+	if ansi.StringWidth(left+right)+3 > width {
+		left = "↑↓  " + setupKey("Enter", enter)
+	}
+	if ansi.StringWidth(left+right)+1 > width {
+		left = "↑↓  " + tourAccent.Render("Enter")
+		if m.step == stepShowManual {
+			left = tourAccent.Render("Enter")
+		}
+	}
+	return columns(left, right, width)
+}
+
+func (m setupFlowModel) option(i int, label, description string, stacked bool) []string {
+	mark, style := "  ", tourTitle
+	if m.cursor == i {
+		mark, style = tourAccent.Render("› "), tourAccent
+	}
+	line := mark + style.Render(label)
+	if description == "" {
+		return []string{line}
+	}
+	if stacked {
+		return []string{line, "  " + tourSoft.Render(description)}
+	}
+	return []string{line + strings.Repeat(" ", max(1, 16-ansi.StringWidth(line))) + tourSoft.Render(description)}
+}
+
+func (m setupFlowModel) choices(width int) []string {
+	path := "~/" + shellRCName()
+	var rows, first, second []string
+	switch m.step {
+	case stepWrapper:
+		if width >= 42 && m.height >= 12 {
+			intro := "When you choose a folder, nav runs cd in your shell."
+			if width < len(intro) {
+				intro = "Choose a folder in nav to run cd."
+			}
+			rows = []string{tourTitle.Render(intro), ""}
+			auto, manual := "nav adds a function to "+path+".", "Copy the function into "+path+" yourself."
+			if len(manual)+2 > width {
+				manual = "Paste the code into " + path
+			}
+			if len(auto)+2 > width || len(manual)+2 > width {
+				rows = []string{tourTitle.Render(path), ""}
+				auto, manual = "Let nav add the shell function.", "Copy and paste the function yourself."
+			}
+			first = m.option(0, "Set up automatically", auto, true)
+			second = m.option(1, "Set up manually", manual, true)
+		} else {
+			rows = []string{tourSoft.Render(tail(path, width))}
+			first = m.option(0, "Let nav edit the file", "", false)
+			second = m.option(1, "Copy the code myself", "", false)
+		}
+	case stepNerdFont:
+		rows = iconSample(width, m.height)
+		icons, plain := "See icons? Either works.", "See a box? Choose this."
+		if width < 40 {
+			icons, plain = "Icons? Either", "Box? This one"
+		}
+		if width < 29 {
+			icons, plain = "Icons? OK", "Box? Here"
+		}
+		first = m.option(0, "Nerd Font", icons, false)
+		second = m.option(1, "Plain text", plain, false)
+	case stepTutorial:
+		if width >= 44 && m.height >= 11 {
+			rows = []string{tourTitle.Render("Practice the keys in a sample folder."), ""}
+		}
+		first = m.option(0, "Yes, show me around", "", false)
+		second = m.option(1, "No, skip for now", "", false)
+	}
+	rows = append(rows, first...)
+	if m.height >= 14 {
+		rows = append(rows, "")
+	}
+	rows = append(rows, second...)
+	if m.step == stepTutorial {
+		if m.height >= 9 {
+			rows = append(rows, "")
+		}
+		rows = append(rows, tourSoft.Render("Run later   ")+tourAccent.Render("nav --guide"))
+	}
+	return rows
+}
+
+// Reserve rows for the title, destination, actions and footer before fitting
+// code. The command stays separate from the keys even when it needs to scroll.
+func (m setupFlowModel) codePage() (lines []string, visible int) {
+	_, width := m.layout()
+	for _, line := range strings.Split(wrapperFor(detectShell()), "\n") {
+		wrapped := ansi.Wrap(line, max(1, width-2), "")
+		for i, part := range strings.Split(wrapped, "\n") {
+			prefix := "  "
+			if i > 0 {
+				if ansi.StringWidth(part)+6 <= width {
+					prefix = tourSoft.Render("    ↳ ")
+				} else {
+					prefix = tourSoft.Render("↳ ")
+				}
+			}
+			if strings.HasPrefix(line, "#") {
+				part = tourSoft.Render(part)
+			}
+			lines = append(lines, prefix+part)
+		}
+	}
+	return lines, min(len(lines), max(0, m.height-9))
+}
+
+func (m *setupFlowModel) scrollCode(delta int) {
+	lines, visible := m.codePage()
+	m.codeOffset = max(0, min(m.codeOffset+delta, len(lines)-visible))
+}
+
+func (m setupFlowModel) manualRows(width int) []string {
+	path := "~/" + shellRCName()
+	destination := "Paste the function into " + path + " and save."
+	if len(destination) > width {
+		destination = tail(path, width)
+	}
+	rows := []string{tourTitle.Render(destination)}
+	code, visible := m.codePage()
+	if visible > 0 {
+		offset := min(m.codeOffset, len(code)-visible)
+		rows = append(rows, "")
+		rows = append(rows, code[offset:offset+visible]...)
+		rows = append(rows, "")
+	}
+	actions := setupKey("C", "Copy code") + "    " + setupKey("O", "Open "+filepath.Base(path))
+	if ansi.StringWidth(actions) > width {
+		actions = setupKey("C", "Copy") + "  " + setupKey("O", "Open")
+	}
+	if visible > 0 && visible < len(code) {
+		if ansi.StringWidth(actions)+13 > width {
+			actions = setupKey("C", "Copy") + "  " + setupKey("O", "Open")
+		}
+		actions += "   " + setupKey("↑↓", "Scroll")
+	}
+	if m.notice != "" {
+		notice := tourDone.Render(m.notice)
+		if m.noticeFailed {
+			notice = tourTitle.Render(m.notice)
+		}
+		if ansi.StringWidth(actions+notice)+2 <= width {
+			actions = columns(actions, notice, width)
+		} else {
+			return append(rows, actions, notice)
+		}
+	}
+	return append(rows, actions)
+}
 
 func (m setupFlowModel) View() string {
 	if m.practice != nil {
@@ -16,95 +222,38 @@ func (m setupFlowModel) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	indent := ""
-	if m.width >= 34 {
-		indent = "  "
+	indent, width := m.layout()
+	var body []string
+	if m.step == stepShowManual {
+		body = m.manualRows(width)
+	} else {
+		body = m.choices(width)
 	}
-	width := m.width - len(indent)
-	path := "~/" + shellRCName()
-	step, title, action, escape := "1 / 3", "Shell setup", "Next", "Cancel"
-	var sample, choices, note []string
-	option := func(i int, label, detail string) string {
-		prefix, style := "  ", tourTitle
-		if i == m.cursor {
-			prefix, style = "› ", tourKey
-		}
-		line := tourAccent.Render(prefix) + style.Render(" "+label+" ")
-		if detail != "" {
-			line += strings.Repeat(" ", max(1, 16-ansi.StringWidth(line))) + tourSoft.Render(detail)
-		}
-		return line
-	}
-	switch m.step {
-	case stepWrapper:
-		detail := "Add nav to " + path
-		if len(detail)+16 > width {
-			detail = tail(path, width-16)
-		}
-		choices = []string{option(0, "Automatic", detail), option(1, "Manual", "Show code")}
-	case stepShowManual:
-		title = "Manual setup"
-		sample = []string{tourSoft.Render("Copy after setup to"), tourTitle.Render(tail(path, width))}
-		wrapper := wrapperFor(detectShell())
-		code := strings.Split(wrapper, "\n")
-		if len(code)+8 <= m.height && lipgloss.Width(wrapper) <= width {
-			choices = append([]string{""}, code...)
-		}
-	case stepNerdFont:
-		step, title, action = "2 / 3", "Icons", "Save"
-		sample = iconSample(width, m.height)
-		icons, plain := "See icons? Either works.", "See a box? Choose this."
-		if width < 40 {
-			icons, plain = "Icons? Either", "Box? This one"
-		}
-		if width < 29 {
-			icons, plain = "Icons? OK", "Box? Here"
-		}
-		choices = []string{option(0, "Nerd Font", icons), option(1, "Plain text", plain)}
-	case stepTutorial:
-		step, title, action, escape = "3 / 3", "Try the tutorial?", "Select", "Skip"
-		choices = []string{option(0, "Yes", ""), option(1, "No", "")}
-		note = []string{tourSoft.Render("Replay   ") + tourAccent.Render("nav --guide")}
-	}
-
-	heading := tourTitle.Render(title)
-	if width >= len(title)+15 {
-		heading = tourAccent.Render("nav") + "   " + heading
-	}
-	if width >= ansi.StringWidth(heading)+8 {
-		heading += tourSoft.Render("   " + step)
-	}
-	controls := tourAccent.Render("Enter") + " " + action + "   " + tourSoft.Render("Esc "+escape)
-	if m.step != stepShowManual {
-		controls = tourAccent.Render("↑↓") + " Choose   " + controls
-	}
-	if ansi.StringWidth(controls) > width {
-		controls = "↑↓ Enter " + action + " Esc " + escape
-	}
-	if ansi.StringWidth(controls) > width {
-		controls = "↑↓ Enter  Esc " + escape
-	}
-	rows := []string{heading}
-	room := m.height - (2 + len(sample) + len(choices) + len(note))
-	if room < 0 {
-		rows = nil
-	}
-	if room >= 3 {
-		rows = append([]string{""}, rows...)
-	}
-	if room >= 1 {
+	// Give up decoration before hiding a choice or a key.
+	room := m.height - len(body) - 2
+	var rows []string
+	if room >= 4 {
 		rows = append(rows, "")
 	}
-	rows = append(rows, sample...)
-	rows = append(rows, choices...)
+	if room >= 0 {
+		rows = append(rows, m.header(width))
+	}
 	if room >= 2 {
 		rows = append(rows, "")
 	}
-	rows = append(rows, note...)
-	if room >= 4 && len(note) > 0 {
+	rows = append(rows, body...)
+	if room >= 1 {
 		rows = append(rows, "")
 	}
-	rows = append(rows, controls)
+	if room >= 3 {
+		if m.step != stepShowManual && m.height >= 14 {
+			for len(rows) < 12 {
+				rows = append(rows, "")
+			}
+		}
+		rows = append(rows, tourSoft.Render(strings.Repeat("─", width)))
+	}
+	rows = append(rows, m.controls(width))
 	return frame(indent+strings.Join(rows, "\n"+indent), m.width, m.height)
 }
 
@@ -128,7 +277,9 @@ func iconSample(width, height int) []string {
 
 func (m setupFlowModel) printSummary() {
 	fmt.Fprintln(os.Stderr, "\n  "+tourDone.Render("✓ nav setup saved"))
-	if m.manual {
+	if m.manual && m.copied {
+		fmt.Fprintln(os.Stderr, "  Make sure the function is saved in "+display(detectShellRC())+".")
+	} else if m.manual {
 		fmt.Fprintln(os.Stderr, "  Copy this function into "+display(detectShellRC())+"\n")
 		fmt.Fprintln(os.Stderr, wrapperFor(detectShell()))
 		fmt.Fprintln(os.Stderr)

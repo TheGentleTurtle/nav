@@ -8,13 +8,17 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // A single outstanding tick drives the scene. Elapsed time, rather than a
 // frame count, lets slow terminals skip frames without extending the wait.
 const (
-	finaleDuration = 2200 * time.Millisecond
-	revealStart    = 1750 * time.Millisecond
+	revealStart    = 150 * time.Millisecond
+	revealEnd      = 850 * time.Millisecond
+	logoStart      = 1200 * time.Millisecond
+	logoWipe       = 350 * time.Millisecond
+	finaleDuration = 3450 * time.Millisecond
 )
 
 type guideFinale struct {
@@ -37,8 +41,50 @@ func (m model) startFinale() (tea.Model, tea.Cmd) {
 	if os.Getenv("NAV_REDUCE_MOTION") == "1" {
 		return m.exitGuide()
 	}
-	m.guide.finale = guideFinale{start: time.Now()}
-	return m, nextFinaleFrame(m.guide)
+	g := m.guide
+	g.finale = guideFinale{start: time.Now()}
+	tick := nextFinaleFrame(g)
+	if !g.standalone || m.stamp != nil {
+		return m, tick
+	}
+	// Setup and --guide start with no live listing. Read only a sample for
+	// the transition, concurrently with playback, without starting a watcher.
+	m.newJob()
+	m.loading = true
+	return m, tea.Batch(tick, m.finaleSnapshot())
+}
+
+type finaleListing struct {
+	owner   *guideState
+	entries []os.DirEntry
+	err     error
+}
+
+func (m model) finaleSnapshot() tea.Cmd {
+	return func() tea.Msg {
+		entries, _, err := readEntries(m.job, m.cwd, 256, func(e os.DirEntry) bool {
+			return m.showHidden || !strings.HasPrefix(e.Name(), ".")
+		})
+		if err == nil {
+			err = sortEntries(m.job, entries, m.sortMode, m.foldersOnTop)
+		}
+		return finaleListing{m.guide, entries, err}
+	}
+}
+
+func (m model) acceptFinaleListing(msg finaleListing) (tea.Model, tea.Cmd) {
+	if m.guide == nil || msg.owner != m.guide || !m.guide.finale.active() || m.job == nil || m.job.Err() != nil {
+		return m, nil
+	}
+	m.cancel()
+	m.job, m.cancel, m.loading = nil, nil, false
+	if msg.err != nil {
+		m.err = "Folder unavailable"
+	} else {
+		m.entries, m.allEntries = msg.entries, msg.entries
+		m.fixOffset()
+	}
+	return m, nil
 }
 
 func (m model) updateFinale(t finaleTick) (tea.Model, tea.Cmd) {
@@ -180,30 +226,77 @@ func finaleArt(width, height, ms int) []string {
 	return lines
 }
 
+// A staggered sweep replaces each row in place. Cut terminal cells rather
+// than bytes so wide filenames and color escapes survive the moving edge.
+func (m model) sweep(from, to string, progress float64) string {
+	before, after := strings.Split(from, "\n"), strings.Split(to, "\n")
+	rows := make([]string, m.height)
+	copy(rows, before)
+	trail := finaleInk[rainTail].Render("›") + finaleInk[rainBody].Render("›") + tourAccent.Render("›")
+	for y := range rows {
+		next := ""
+		if y < len(after) {
+			next = after[y]
+		}
+		lag := float64(y) / float64(max(1, m.height-1))
+		x := int((progress*1.5 - lag*0.5) * float64(m.width))
+		switch {
+		case x <= 0:
+			continue
+		case x >= m.width:
+			rows[y] = next
+		default:
+			edge := max(0, x-3)
+			left := padCell(ansi.Cut(next, 0, edge), edge)
+			rows[y] = left + ansi.Cut(trail, max(0, 3-x), 3) + ansi.Cut(rows[y], x, m.width)
+		}
+	}
+	return frame(strings.Join(rows, "\n"), m.width, m.height)
+}
+
 func (m model) finaleView(g *guideState) string {
 	t := g.finale.elapsed
-	art := finaleArt(m.width, m.height, int(t.Milliseconds()))
+	var live string
+	if t < logoStart+logoWipe {
+		under := m
+		if g.original != nil {
+			under = *g.original
+			under.width, under.height = m.width, m.height
+			under.fixOffset()
+		}
+		under.config.HintLevel = "none"
+		live = under.View()
+	}
+	if t < revealEnd {
+		// Expand the search results around Home before changing folders.
+		route := g.route
+		route.query, route.editing = "", false
+		for i, folder := range practiceFolders[route.folder] {
+			if folder.Name() == "Home" {
+				route.cursor = i
+				break
+			}
+		}
+		practice := route.browser(&m)
+		practice.flash = "✓  Practice complete"
+		if t <= revealStart {
+			return practice.View()
+		}
+		return m.sweep(practice.View(), live, float64(t-revealStart)/float64(revealEnd-revealStart))
+	}
+	if t < logoStart {
+		return live
+	}
+	art := finaleArt(m.width, m.height, int((t - logoStart).Milliseconds()))
 	lines := make([]string, m.height)
 	start := max(0, (m.height-len(art))/2)
 	indent := strings.Repeat(" ", max(0, (m.width-lipgloss.Width(strings.Join(art, "\n")))/2))
 	for i := 0; i < len(art) && start+i < len(lines); i++ {
 		lines[start+i] = indent + art[i]
 	}
-	if t >= revealStart {
-		// Reveal the original selection top down, using the current window size.
-		under := m
-		if g.original != nil {
-			under = *g.original
-			under.width, under.height = m.width, m.height
-			under.fixOffset()
-		} else if g.standalone {
-			under = g.route.browser(&m)
-		}
-		n := min(m.height, int((t-revealStart)*time.Duration(m.height)/(finaleDuration-revealStart)))
-		copy(lines[:n], strings.Split(under.View(), "\n"))
-		if n < m.height {
-			lines[n] = tourAccent.Render(strings.Repeat("─", m.width))
-		}
+	logo := frame(strings.Join(lines, "\n"), m.width, m.height)
+	if t < logoStart+logoWipe {
+		return m.sweep(live, logo, float64(t-logoStart)/float64(logoWipe))
 	}
-	return frame(strings.Join(lines, "\n"), m.width, m.height)
+	return logo
 }
