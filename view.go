@@ -309,6 +309,11 @@ func (m model) row(i int) string {
 		prefix += style.Render(m.entryIconStr(e) + " ")
 	}
 	room := m.width - ansi.StringWidth(prefix) - ansi.StringWidth(suffix)
+	star := ""
+	if room >= 6 && (e.IsDir() || e.Type()&os.ModeSymlink != 0) && m.saved[m.cwd][e.Name()] {
+		star = searchInput.Render(" ★")
+		room -= ansi.StringWidth(star)
+	}
 	if room < 1 {
 		if selected {
 			return ">"
@@ -337,6 +342,7 @@ func (m model) row(i int) string {
 		}
 	}
 	b.WriteString(style.Render(name[last:]))
+	b.WriteString(star)
 	if suffix != "" {
 		b.WriteString(style.Render(strings.Repeat(" ", max(0, room-ansi.StringWidth(name)))))
 		b.WriteString(suffix)
@@ -375,6 +381,9 @@ func homePath(path string) string {
 // Practice replaces only the keyboard hint in the normal status bar.
 func (m model) directoryView(practice *guideState) string {
 	path := homePath(m.cwd)
+	if len(m.saved) > 0 && m.saved[filepath.Dir(m.cwd)][filepath.Base(m.cwd)] {
+		path += " ★"
+	}
 	fullWidth := m.width
 	left := 0
 	split := m.splitView()

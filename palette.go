@@ -140,6 +140,7 @@ func (m model) openPanel(kind toolMode) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		p.marks = marks
+		m.indexMarks(marks)
 		if kind == namedSave {
 			p.dest, err = m.bookmarkFolder()
 			if err != nil {
@@ -220,7 +221,7 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.err = "Choose a letter or digit"
 			return m, nil
 		}
-		return m.jumpMark(key)
+		return m.openMark(key, false)
 	}
 	switch key {
 	case "up", "ctrl+p", "down", "ctrl+n":
@@ -242,7 +243,10 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+u":
 		p.input = ""
 		p.cursor = 0
-	case "enter", "ctrl+d":
+	case "enter", "ctrl+d", "right", "ctrl+j":
+		if k.Paste || k.Alt || (p.kind != bookmarkList && (key == "right" || key == "ctrl+j")) {
+			return m, nil
+		}
 		if p.kind == namedSave {
 			if key == "enter" {
 				return m.prepareMark()
@@ -262,7 +266,7 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if p.kind == bookmarkList {
-			return m.jumpMark(id)
+			return m.openMark(id, key == "enter")
 		}
 		if id == "uninstall-help" {
 			m.panel = panel{kind: uninstallHelp}
@@ -348,17 +352,21 @@ func (m model) commitMark() (tea.Model, tea.Cmd) {
 }
 
 func (m model) bookmarkNotice(message string) (tea.Model, tea.Cmd) {
+	m.reloadMarks()
 	m.flash = message
 	return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearFlashMsg{} })
 }
 
-func (m model) jumpMark(name string) (tea.Model, tea.Cmd) {
+func (m model) openMark(name string, choose bool) (tea.Model, tea.Cmd) {
 	path, err := m.panel.marks.target(name)
 	if err != nil {
 		m.err = err.Error()
 		return m, nil
 	}
 	m.panel = panel{}
+	if choose {
+		return m.quit(path)
+	}
 	cmd := m.navigate(path)
 	return m, cmd
 }

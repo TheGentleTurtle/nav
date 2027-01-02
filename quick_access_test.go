@@ -37,7 +37,7 @@ func TestBookmarkSelectedFolderAndBrowse(t *testing.T) {
 	if got := ansi.Strip(m.View()); !strings.Contains(got, "~/root/alpha") || !strings.Contains(got, "nav alpha") {
 		t.Fatal(got)
 	}
-	step(&m, special(&m, tea.KeyEnter)())
+	step(&m, special(&m, tea.KeyRight)())
 	if m.cwd != target || m.selected != "" {
 		t.Fatal(m.View())
 	}
@@ -53,6 +53,91 @@ func TestBookmarkSelectedFolderAndBrowse(t *testing.T) {
 	}
 	if _, err := os.Stat(original); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBookmarkEnterChoosesAndExits(t *testing.T) {
+	m := fixture(t)
+	target := m.target()
+	press(&m, "mbalp")
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "Enter cd") || !strings.Contains(view, "Shift+Enter / → Open") {
+		t.Fatal(view)
+	}
+	step(&m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("enter"), Paste: true})
+	special(&m, tea.KeyEnter)
+	if m.quitting || m.panel.kind != bookmarkList {
+		t.Fatal("paste or missing match selected a bookmark")
+	}
+	special(&m, tea.KeyCtrlU)
+	if special(&m, tea.KeyEnter) == nil || !m.quitting || m.selected != target || m.cwd == target {
+		t.Fatal("expected a shell selection", m.selected, m.cwd)
+	}
+}
+
+func TestBookmarkStarTracksPathAndAliases(t *testing.T) {
+	m := fixture(t)
+	press(&m, "m")
+	path := m.target()
+	check(t, saveBookmark("extra", path, nil))
+	m = initialModel()
+	step(&m, m.Init()())
+	for _, icons := range []bool{false, true} {
+		m.config.NerdFont = icons
+		press(&m, "/alp/")
+		if view := ansi.Strip(m.View()); !strings.Contains(view, "alpha/ ★") || strings.Count(view, "★") != 1 {
+			t.Fatal(view)
+		}
+		special(&m, tea.KeyEsc)
+	}
+	step(&m, special(&m, tea.KeyRight)())
+	if !strings.Contains(ansi.Strip(m.View()), "~/root/alpha ★") {
+		t.Fatal("missing current folder indicator", m.View())
+	}
+	for _, name := range []string{"alpha", "extra"} {
+		press(&m, "b"+name)
+		special(&m, tea.KeyCtrlD)
+		press(&m, "y")
+		if strings.Contains(m.View(), "★") != (name == "alpha") {
+			t.Fatal("indicator should remain until the last alias is removed", m.View())
+		}
+	}
+}
+
+func TestBookmarkKeyboard(t *testing.T) {
+	for _, input := range []string{"\x1b[13;2u", "\x1b[27;2;13~", "\n"} {
+		m := fixture(t)
+		target := m.target()
+		press(&m, "m")
+		var out strings.Builder
+		ui := terminalBrowser{m, &out}
+		next, _ := ui.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'b'}})
+		key := []byte(input)
+		if (&terminalInput{}).normalize(key) != 1 || key[0] != '\n' {
+			t.Fatal("modified Enter was lost", input)
+		}
+		next, cmd := next.Update(tea.KeyMsg{Type: tea.KeyType(key[0])})
+		if cmd == nil || out.String() != ansi.PushKittyKeyboard(ansi.KittyDisambiguateEscapeCodes)+ansi.PopKittyKeyboard(1) {
+			t.Fatal("unbalanced keyboard mode", out.String())
+		}
+		next, _ = next.Update(cmd())
+		got := next.(terminalBrowser)
+		if got.cwd != target || got.quitting || got.selected != "" {
+			t.Fatal("expected in-app browsing", got.View())
+		}
+	}
+}
+
+func TestTerminalInputProtectsPastes(t *testing.T) {
+	var r terminalInput
+	for _, input := range []string{"plain\r\x1b[C", "\x1b[200~\x1b[13;2u", "\x1b[100;5u\x1b[201~", "界\x1b[1;2B"} {
+		b := []byte(input)
+		if string(b[:r.normalize(b)]) != input {
+			t.Fatal("modified input", input)
+		}
+	}
+	b := []byte("a\x1b[13;2u\x1b[27u\x1b[99;5u\x1b[100;5u\x1b[117;5u")
+	if got := string(b[:r.normalize(b)]); got != "a\n\x1b\x03\x04\x15" {
+		t.Fatalf("unexpected key translation %q", got)
 	}
 }
 

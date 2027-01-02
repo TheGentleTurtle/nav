@@ -46,7 +46,7 @@ func (m model) helpSections() []helpSection {
 			{renameKey, "Rename the selected file or folder"},
 			{"p", "Toggle preview (72+ columns)"},
 			{"m", "Save the highlighted folder"},
-			{"b", "Browse bookmarks · Ctrl+D to remove"},
+			{"b", "Browse bookmarks · ★ marks a saved folder"},
 			{"?", "Open help while browsing"},
 		}},
 		{"From your shell", []helpEntry{
@@ -55,6 +55,11 @@ func (m model) helpSections() []helpSection {
 			{"nav --setup", "Set up your shell and icons"},
 			{"nav NAME", "Jump to a saved folder"},
 			{"nav --help", "Show all shell options"},
+		}},
+		{"In bookmarks", []helpEntry{
+			{"Enter", "Change your shell directory and quit"},
+			{"Shift+Enter / →", "Open the folder inside nav"},
+			{"Ctrl+D", "Remove a bookmark after confirmation"},
 		}},
 		{"Navigation", []helpEntry{
 			{"Vim keys", "h = ←   j = ↓   k = ↑   l = →"},

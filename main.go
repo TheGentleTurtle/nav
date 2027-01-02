@@ -7,9 +7,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/term"
 )
 
-const version = "1.7.1"
+const version = "1.7.2"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -157,7 +158,13 @@ func standaloneGuide() model {
 
 func runBrowser(m model) {
 	standalone := m.guide != nil
-	p := tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithAltScreen())
+	opts := []tea.ProgramOption{tea.WithOutput(os.Stderr), tea.WithAltScreen()}
+	var initial tea.Model = m
+	if !standalone && term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stderr.Fd()) {
+		initial = terminalBrowser{m, os.Stderr}
+		opts = append(opts, tea.WithInput(&terminalInput{File: os.Stdin}))
+	}
+	p := tea.NewProgram(initial, opts...)
 
 	result, err := p.Run()
 	if err != nil {
@@ -165,6 +172,9 @@ func runBrowser(m model) {
 		os.Exit(1)
 	}
 
+	if t, ok := result.(terminalBrowser); ok {
+		result = t.model
+	}
 	final := result.(model)
 	if !standalone && final.selected != "" {
 		outputPath(final.selected)

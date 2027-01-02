@@ -13,6 +13,27 @@ import (
 // where the filename is not valid UTF-8.
 type bookmarks map[string][]byte
 
+// Index by directory and raw entry name. Drawing a star should cost two
+// map lookups, with no I/O, path construction, or changes to the listing.
+func (m *model) indexMarks(marks bookmarks) {
+	m.saved = make(map[string]map[string]bool)
+	for _, raw := range marks {
+		path := filepath.Clean(string(raw))
+		dir := filepath.Dir(path)
+		if m.saved[dir] == nil {
+			m.saved[dir] = make(map[string]bool)
+		}
+		m.saved[dir][filepath.Base(path)] = true
+	}
+}
+
+func (m *model) reloadMarks() {
+	// Unreadable bookmarks must not prevent ordinary navigation. The
+	// bookmark commands report errors and refuse to overwrite bad data.
+	marks, _, _ := readBookmarks()
+	m.indexMarks(marks)
+}
+
 var bookmarkName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 
 func dataPath(name string) string { return filepath.Join(filepath.Dir(configPath()), name) }

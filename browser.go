@@ -52,6 +52,7 @@ type model struct {
 	cache         dirCache
 	stamp         os.FileInfo
 	watching      bool
+	saved         map[string]map[string]bool
 	parent        snapshot
 	parentFocus   int
 	narrowed      []os.DirEntry
@@ -118,6 +119,7 @@ type model struct {
 
 func initialModel() model {
 	m := browserDefaults()
+	m.reloadMarks()
 	m.newJob()
 	m.loading = true
 	return m
@@ -787,6 +789,9 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 		if key == "r" || key == "ctrl+r" {
 			m.clearDetails()
 			m.previewMemo, m.cache = nil, nil
+			if m.guide == nil {
+				m.reloadMarks()
+			}
 		}
 		if key == "s" {
 			m.sortMode = (m.sortMode + 1) % 3

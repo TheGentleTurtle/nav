@@ -68,7 +68,7 @@ func (m model) menuView() string {
 	title, verb := "Commands", "Run"
 	bookmarks := p.kind == bookmarkList
 	if bookmarks {
-		title, verb = "Bookmarks", "Jump"
+		title, verb = "Bookmarks", "cd"
 	}
 	indent := ""
 	if m.width >= 38 {
@@ -102,10 +102,16 @@ func (m model) menuView() string {
 		lines = append(lines, rule)
 	}
 	footer := keyHint("↑↓", "Move") + "    " + keyHint("Enter", verb)
-	if bookmarks && w >= 48 {
-		footer += "    " + keyHint("Ctrl+D", "Remove")
+	if bookmarks {
+		footer = keyHint("Enter", "cd") + "   " + keyHint("→", "Open")
+		if w >= 44 {
+			footer += "   " + keyHint("Ctrl+D", "Remove")
+		}
+		if w >= 64 {
+			footer = keyHint("Enter", "cd") + "    " + keyHint("Shift+Enter / →", "Open") + "    " + keyHint("Ctrl+D", "Remove")
+		}
 	}
-	if w < 31 {
+	if w < 31 && !bookmarks {
 		footer = tourAccent.Render("↑↓  Enter")
 	}
 	footer = columns(footer, keyHint("Esc", "Close"), w)

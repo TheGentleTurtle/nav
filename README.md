@@ -149,10 +149,12 @@ nav --uninstall # remove wrapper and uninstall Homebrew formula
 ## Try a bookmark
 
 1. Highlight `Projects/` with **↑ ↓**. Press **m** once. The confirmation shows `nav projects`.
-2. Press **b** from anywhere in nav. Search by name or path, then press **Enter** to browse the saved folder. **Space** takes your shell there.
+2. Press **b** and search by name or path. **Enter** takes your shell straight to the saved folder and closes nav. **Shift+Enter** or **→** opens it inside nav so you can keep browsing.
 3. For a direct jump from your shell, run `nav projects`. If your shell function predates bookmark jumps, run `nav --setup` and restart your shell first.
 
 **m** saves the highlighted folder, including a link to a folder. On a file or in an empty directory it saves the current folder. Pressing **m** again shows the saved name. Your next key is always free for another command.
+
+A **★** beside a folder or the current path means it is saved. Press **r** to pick up bookmarks changed in another session. If your terminal sends the same key for Enter and Shift+Enter, use **→** to browse a bookmark.
 
 Names come from the folder. `Project Notes/` becomes `project-notes`. If a name is taken, nav keeps both bookmarks and adds a number like `project-notes-2`. **b** shows each path alongside the command you can run. To forget a bookmark, select it there and press **Ctrl+D**, then **y**. The folder stays in place.
 
@@ -193,7 +195,7 @@ Use a single name. Spaces and Unicode are welcome. Existing items are never repl
 | `N` (Shift+n) | Rename the highlighted file or folder |
 | `p` | Toggle preview |
 | `m` | Bookmark the highlighted folder or the folder containing a file |
-| `b` | Browse saved folders. Enter opens one, Ctrl+D asks before removing it |
+| `b` | Browse bookmarks. Enter changes your shell directory, Shift+Enter or → opens in nav, Ctrl+D asks before removing |
 | `↑` / `↓` or `k` / `j` | Up / down one row (cursor wraps) |
 | `→` or `l` | Enter folder |
 | `←` or `h` | Go to parent |
