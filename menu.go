@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Headers take up screen space, but never count as selectable commands.
@@ -46,6 +48,12 @@ func (m model) menuItem(item choice, selected bool, width int) string {
 		if alias, ok := m.shortcuts[item.key]; ok && m.mode == modeNormal && alias != item.key {
 			hint = ""
 		}
+	}
+	if m.panel.kind == bookmarkList {
+		if width >= 24 {
+			hint = clip("nav "+item.key, width/2)
+		}
+		item.label = tail(item.label, width-3-ansi.StringWidth(hint))
 	}
 	if selected {
 		line := columns("› "+item.label, hint, width)
@@ -122,7 +130,7 @@ func (m model) menuView() string {
 	if len(items) == 0 {
 		empty := "No matches · Ctrl+U clears the search"
 		if bookmarks && len(p.marks) == 0 {
-			empty = "No bookmarks yet · Esc then M to save"
+			empty = "No bookmarks yet · Esc then m to save"
 		}
 		lines = append(lines, emptyStyle.Render(empty))
 	}

@@ -1,12 +1,43 @@
 # nav
 
-Browse folders with the keyboard and press Enter to take your shell there. Press `:` to find a command or `t` to explore a tree.
+Pick a folder. Press **Enter**. Your shell is there.
 
-**Website:** [getnav.dev](https://getnav.dev)
+[Try the keyboard demo](https://getnav.dev/#demo) · [All shortcuts](#keys) · [Shell setup](#shell-setup) · [Releases](https://github.com/TheGentleTurtle/nav/releases)
+
+## Install
+
+### Homebrew
+
+```sh
+brew install TheGentleTurtle/tap/nav
+# Already installed?
+brew upgrade TheGentleTurtle/tap/nav
+```
+
+Run `nav` and follow the three setup screens. Open a new terminal to load the shell function.
+
+<details>
+<summary>Install with Go or build from source</summary>
+
+### Go
+
+```sh
+go install github.com/TheGentleTurtle/nav@latest
+```
+
+### From source
+
+```sh
+git clone https://github.com/TheGentleTurtle/nav.git
+cd nav
+go build -o nav .
+```
+
+</details>
 
 ## First time using nav?
 
-The last page of [shell setup](#shell-setup) asks whether you want a tutorial. Choose **Yes, show me around** to try the keys in a virtual folder or **No, skip for now** to finish setup. Replay it anytime with `nav --guide`.
+Use the arrows or Vim keys to browse. **Enter** takes your shell to the highlighted folder. **Space** picks the folder you are already in. **q** leaves the shell where it was.
 
 | Arrow | Vim | Action |
 |:-----:|:---:|--------|
@@ -15,7 +46,18 @@ The last page of [shell setup](#shell-setup) asks whether you want a tutorial. C
 | → | `l` | Enter folder |
 | ← | `h` | Parent folder |
 
-### Follow the practice folders
+| Try this | Keys |
+|---|---|
+| Find a folder | `/` opens **Search:**. Type part of its name. Press Tab to keep the matches. |
+| Look inside | `p` previews the selection. `t` opens its tree. |
+| Come back later | `m` saves the highlighted folder. `b` opens your [bookmarks](#try-a-bookmark). |
+| Create or rename | `n` creates a folder. `N` renames a file or folder. |
+| Find a command | `:` searches by action. `?` shows all the keys. |
+
+Choose **Start tutorial** during setup or run `nav --guide` anytime. Practice in a virtual folder, then look through the shortcut guide. **Enter** reveals your folders. **Space** skips either animation.
+
+<details>
+<summary>Walk through the practice folders</summary>
 
 Run `nav --guide` anywhere. The arrow table opens inside a virtual `~/Practice`. Follow the highlighted key below the folder list. The progress bar shows your current step, and the arrow table highlights the matching Vim key. Each prompt advances when you do the action. You can explore along the way. If you take a wrong turn, the prompt shows how to get back.
 
@@ -44,16 +86,18 @@ Practice/
 
 Open **More topics** or press **?** to try eight optional exercises in your own folders. Each teaches one feature at a time, from previews and trees to bookmarks and settings. Finish the actions to earn a checkmark, then press **Enter** for the next topic. Choose **Practice folders** to resume the main walkthrough. **Esc** closes the picker or leaves practice.
 
-After you choose **Home**, the practice folders give way to a read-only glimpse of your current directory, then the nav logo appears. The sequence takes eight seconds. Press **Space** to skip to the final page, or run `NAV_REDUCE_MOTION=1 nav --guide` to turn off the animation.
+Choosing **Home** plays the nav title, then opens the keyboard reference from `nav --help`. Scroll with **↑ ↓** or **PgUp/PgDn**. The footer links to the [docs](#keys) and [GitHub](https://github.com/TheGentleTurtle/nav). Press **Enter** when you are ready to see your folders. In the browser you return to your original selection. Standalone practice ends after the reveal.
 
-The final page stays open so you can follow the [keyboard reference](#keys) or [GitHub](https://github.com/TheGentleTurtle/nav) links. Press **?** to open help, just as you would while browsing. **Esc** closes help. Press **Enter** on the final page to return to your original selection or finish standalone practice.
+Use `NAV_REDUCE_MOTION=1 nav --guide` to skip both animations and keep the reference page.
 
 Practice never changes files, settings, bookmarks, apps, the clipboard or your shell directory. If you added the shell function without running setup, your first regular launch shows a smaller reminder. Press **Tab** to practice or **Esc** to dismiss it. **Enter** still chooses a destination.
 
 Setup and the first-run reminder record that you answered the tutorial prompt in `~/.config/nav/guide-seen`. It contains no folder names or progress. Replaying `nav --guide` leaves this marker alone.
 
+</details>
+
 <details>
-<summary><b>Earlier version demo</b></summary>
+<summary>Watch an earlier version</summary>
 
 ![nav](assets/preview.png)
 
@@ -61,37 +105,13 @@ https://github.com/user-attachments/assets/e00f8d1d-b705-4cf3-bd14-0a6695a810fc
 
 </details>
 
-## Install
-
-### Homebrew
-
-```sh
-brew install TheGentleTurtle/tap/nav
-# Already installed?
-brew upgrade TheGentleTurtle/tap/nav
-```
-
-### Go
-
-```sh
-go install github.com/TheGentleTurtle/nav@latest
-```
-
-### From source
-
-```sh
-git clone https://github.com/TheGentleTurtle/nav.git
-cd nav
-go build -o nav .
-```
-
 ## Shell setup
 
 Run `nav` for the first time or use `nav --setup` to repeat setup.
 
-1. **Shell setup.** A shell function lets nav run `cd` when you choose a folder. **Set up automatically** writes the function to the file shown. **Set up manually** leaves the file for you to edit.
-2. **Icons.** If any sample looks like a box or a blank, choose **Plain text**. If you see three icons, either option works. Press **Enter** to save or **Esc** to cancel before any files change.
-3. **Try the tutorial?** Choose **Yes, show me around** to practice or **No, skip for now** to finish. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup. Start the tutorial later with `nav --guide`.
+1. **Shell setup** — **Automatic** adds a function to the file shown so nav can run `cd` in your shell. **Manual** shows the function for you to copy.
+2. **Folder icons** — Choose **Plain text** if you see boxes or blanks. If you see three icons, either option works. **Enter** saves your choices. **Esc** cancels before any files change.
+3. **Quick tour** — Choose **Start tutorial** or **Skip for now**. You can also press **Y**, **N** or **Esc**. Skipping keeps your saved setup.
 
 **Manual setup** shows the function for your shell. Use **↑ ↓** to scroll if needed. Press **C** to copy the entire function. A checkmark confirms the copy next to the controls. Press **O** to open the file in your text editor, then paste and save. If the file is missing, save a new file at the path shown. The shortcut leaves symlinks and special files alone.
 
@@ -118,7 +138,7 @@ If you use `brew uninstall` directly, Homebrew leaves the shell function in plac
 
 ```sh
 nav             # open navigator — pick a folder and cd into it
-nav project     # jump to the bookmark named project
+nav projects    # jump to the bookmark named projects
 nav --setup     # install/show shell wrapper setup
 nav --guide     # follow the interactive practice folders
 nav --help      # show help and keybindings
@@ -128,13 +148,22 @@ nav --uninstall # remove wrapper and uninstall Homebrew formula
 
 ## Try a bookmark
 
-1. Use `↑` `↓` to highlight a folder and `→` to browse **into** it. Try `~/Documents/Projects`. The header shows the folder you are about to save.
-2. Press `M`, type `project`, and press Enter. Press `q` to quit.
-3. Run `nav project` from anywhere. The updated shell function takes you directly to that exact folder. If you have an older function, run `nav --setup` and restart the shell first.
+1. Highlight `Projects/` with **↑ ↓**. Press **m** once. The confirmation shows `nav projects`.
+2. Press **b** from anywhere in nav. Search by name or path, then press **Enter** to browse the saved folder. **Space** takes your shell there.
+3. For a direct jump from your shell, run `nav projects`. If your shell function predates bookmark jumps, run `nav --setup` and restart your shell first.
 
-For a quick bookmark, press `m` and then `p`. Jump with `'p` inside nav or `nav p` in your shell. Both forms use the same list. Names are case-sensitive, start with an ASCII letter or digit, and allow letters, digits, dots, underscores and hyphens up to 64 characters.
+**m** saves the highlighted folder, including a link to a folder. On a file or in an empty directory it saves the current folder. Pressing **m** again shows the saved name. Your next key is always free for another command.
 
-Press `b` to search bookmarks by name or path. Use `↑` `↓` to choose a match. Enter browses the folder. Ctrl+D removes the bookmark after confirmation and leaves the folder alone. To replace an existing name, save it again. Compare both paths in the bottom prompt and press `y` to replace or `n` or Esc to cancel.
+Names come from the folder. `Project Notes/` becomes `project-notes`. If a name is taken, nav keeps both bookmarks and adds a number like `project-notes-2`. **b** shows each path alongside the command you can run. To forget a bookmark, select it there and press **Ctrl+D**, then **y**. The folder stays in place.
+
+<details>
+<summary>Custom names and earlier bookmarks</summary>
+
+Existing bookmarks still work. **M** lets you type a custom name for the selection. Names are case-sensitive, start with an ASCII letter or digit, and allow letters, digits, dots, underscores and hyphens up to 64 characters. Reusing a name shows both paths. Press **y** to replace it or **Esc** to cancel.
+
+The old two-key save (`m` then a letter) is now a single press of `m`. For a one-letter name like `p`, use **M**, type `p` and press **Enter**. You can still jump with `'p` or `nav p`. Plain `p` toggles preview.
+
+</details>
 
 Only explicitly saved bookmarks persist, in `~/.config/nav/bookmarks.json`. Paths are encoded to preserve arbitrary filename bytes. No visit log or automatic ranking is stored.
 
@@ -142,7 +171,7 @@ Only explicitly saved bookmarks persist, in `~/.config/nav/bookmarks.json`. Path
 
 Press `:` (or `Ctrl+K`) to browse commands by category. Type a few letters like `copy` to see ranked matches. Use `↑` `↓` and Enter to run a command, Ctrl+U to clear the search, or Esc to return. Commands change with the active view. In settings, select a setting by name to move the cursor to it.
 
-Press **p** to try the preview for this session. At 72 columns and six rows it shows folder contents or the first 16 KiB of text beside the list. At 118 columns it also shows the parent. Shrinking the window hides panes automatically. The preview skips binary content and shows symlink destinations as text. Large directory previews sample the first 1,000 entries and show up to 200 names. Press **p** again to turn it off.
+Press **p** to try the preview for this session. At 72 columns and six rows it shows folder contents or the first 16 KiB of text beside the list. At 118 columns it also shows the parent. Shrinking the window hides panes automatically. The preview skips binary content and shows symlink destinations as text. Large directory previews sample the first 1,000 entries and show up to 200 names. Moving the highlight starts the next preview immediately and cancels stale work. nav reuses up to eight recent folder previews in memory. File contents stay out of that cache. Press **r** to reread the folder or **p** to close the pane.
 
 ## Create a folder or rename an item
 
@@ -163,8 +192,8 @@ Use a single name. Spaces and Unicode are welcome. Existing items are never repl
 | `n` | Create a folder here |
 | `N` (Shift+n) | Rename the highlighted file or folder |
 | `p` | Toggle preview |
-| `m` + letter / `M` | Save current folder with a quick key / a name |
-| `'` + letter / `b` | Jump to a quick bookmark / browse bookmarks |
+| `m` | Bookmark the highlighted folder or the folder containing a file |
+| `b` | Browse saved folders. Enter opens one, Ctrl+D asks before removing it |
 | `↑` / `↓` or `k` / `j` | Up / down one row (cursor wraps) |
 | `→` or `l` | Enter folder |
 | `←` or `h` | Go to parent |
@@ -180,7 +209,7 @@ Use a single name. Spaces and Unicode are welcome. Existing items are never repl
 | `t` | Show file tree (interactive view) |
 | `c` | Copy path to clipboard |
 | `~` | Jump to home |
-| `[.]` | Toggle hidden files |
+| `.` | Toggle hidden files |
 | `s` | Cycle sort: name → modified → size |
 | `/` | Fuzzy search |
 | `/` or `Tab` during search | Keep the matches and resume normal navigation |
@@ -225,7 +254,7 @@ Press `,` to open settings. Use Space to toggle or cycle, `S` to save, or Esc to
 To add shortcuts, create `~/.config/nav/keys.json` with a JSON object such as `{"v":"p","a":"b","x":"filename"}`. This binds `v` to preview, `a` to bookmarks and `x` to copying the filename. Use unused single characters and browser command keys, or `filename`, `relative` and `quoted` for alternate copy actions. Restart nav to reload. Existing custom bindings for `n` and `N` take priority. You can still use `:` to find New folder and Rename.
 
 **Display**
-- Show hidden files (default)
+- Show hidden files (off by default)
 - Folders always on top
 - Sort mode (default): name / modified / size
 - Nerd Font icons — turn these off if you see boxes
@@ -254,7 +283,7 @@ Icons default to off for Apple Terminal, the Linux console and dumb terminals. i
 
 ## Development
 
-Use Go 1.24 or newer. Run `go test ./...`, `go test -race ./...`, `go vet ./...`, and `gofmt -l .`. Run `go test -run '^$' -bench . -benchmem` for temporary 10,000-file load, filter, and selected-folder render fixtures plus 20,200-entry tree builds, option changes and 100,000-row scrolling. Shell tests use isolated homes and skip unavailable shells.
+Use Go 1.24 or newer. Run `go test ./...`, `go test -race ./...`, `go vet ./...`, and `gofmt -l .`. Run `go test -run '^$' -bench . -benchmem` for temporary 10,000-file load, filter, and selected-folder render fixtures plus 20,200-entry tree builds, option changes and 100,000-row scrolling. Use `go test -run '^$' -bench BenchmarkPreviewSelection -benchmem` for preview latency with two 1,001-entry folders. This measures the delay until content is ready, including scheduled waits and excluding terminal repaint. Shell tests use isolated homes and skip unavailable shells.
 
 For a manual terminal check, build into a private directory and point HOME at a disposable fixture. Try a narrow window, Unicode search, rapid tree option changes, settings confirmation, and quit. Check that the captured stdout is empty on quit and contains only the expected path on selection.
 

@@ -24,7 +24,7 @@ func TestSetupOpensPracticeAfterReinstall(t *testing.T) {
 	check(t, replaceFile(dataPath("bookmarks.json"), nil, []byte("{}\n")))
 	m := setupFlowModel{nerdFont: loadConfig().NerdFont}
 	setupStepMsg(&m, tea.WindowSizeMsg{Width: 75, Height: 22})
-	if view := m.View(); !strings.Contains(view, "~/.zshrc") || !strings.Contains(view, "Set up automatically") {
+	if view := m.View(); !strings.Contains(view, "~/.zshrc") || !strings.Contains(view, "Automatic") {
 		t.Fatal(view)
 	}
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
@@ -178,8 +178,8 @@ func TestSetupChoicesAndFontSample(t *testing.T) {
 	m := setupFlowModel{width: 100, height: 28, nerdFont: true}
 	view := ansi.Strip(m.View())
 	if !strings.Contains(view, "Shell setup") || strings.ContainsAny(view, "╭╰│") ||
-		!strings.Contains(view, "runs cd") || !strings.Contains(view, "adds a function to ~/.zshrc") ||
-		!strings.Contains(view, "Copy the function into ~/.zshrc yourself") {
+		!strings.Contains(view, "cd ~/Projects") || !strings.Contains(view, "Add a function to ~/.zshrc") ||
+		!strings.Contains(view, "Copy the function yourself") {
 		t.Fatal("unexpected shell page", view)
 	}
 	setupStepMsg(&m, tea.KeyMsg{Type: tea.KeyEnter})
@@ -201,11 +201,11 @@ func TestSetupChoicesAndFontSample(t *testing.T) {
 		}
 		if size[0] >= 80 {
 			lines := strings.Split(plain, "\n")
-			if !strings.Contains(plain, "See icons? Either works.") || !strings.Contains(plain, "See a box? Choose this.") {
+			if !strings.Contains(plain, "I see icons") || !strings.Contains(plain, "I see boxes or prefer text") {
 				t.Fatal(plain)
 			}
 			for _, line := range lines {
-				if strings.Contains(line, "See a box?") && !strings.Contains(line, "Plain text") {
+				if strings.Contains(line, "I see boxes") && !strings.Contains(line, "Plain text") {
 					t.Fatal("missing icon advice detached from its choice", line)
 				}
 			}
@@ -227,8 +227,8 @@ func TestSetupConsistentControls(t *testing.T) {
 			!strings.Contains(rows[12], "────") || !strings.HasPrefix(rows[13], "  ↑↓ Choose") {
 			t.Fatal("inconsistent setup spacing", view)
 		}
-		if page == stepTutorial && (!strings.Contains(view, "Yes, show me around") ||
-			!strings.Contains(view, "No, skip for now") || !strings.Contains(view, "nav --guide")) {
+		if page == stepTutorial && (!strings.Contains(view, "Start tutorial") ||
+			!strings.Contains(view, "Skip for now") || !strings.Contains(view, "nav --guide")) {
 			t.Fatal(view)
 		}
 	}

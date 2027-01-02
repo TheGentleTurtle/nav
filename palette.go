@@ -21,7 +21,6 @@ const (
 	closed toolMode = iota
 	palette
 	bookmarkList
-	quickSave
 	quickJump
 	namedSave
 	confirmReplace
@@ -35,6 +34,7 @@ type panel struct {
 	input  string
 	cursor int
 	marks  bookmarks
+	dest   string
 	items  []choice
 	edit   nameEdit
 }
@@ -58,7 +58,7 @@ var browserGroups = []struct {
 		{"Toggle hidden files", "."}, {"Cycle sort order", "s"}, {"Refresh directory", "r"},
 	}},
 	{"Bookmarks", []choice{
-		{"Browse bookmarks", "b"}, {"Save named bookmark", "M"}, {"Set quick bookmark", "m"}, {"Jump to quick bookmark", "'"},
+		{"Bookmark selected folder", "m"}, {"Browse bookmarks", "b"},
 	}},
 	{"Navigation", []choice{
 		{"Select highlighted entry", "enter"}, {"Select current directory", " "},
@@ -112,7 +112,7 @@ func loadShortcuts() (map[string]string, error) {
 	}
 	for key, target := range keys {
 		r, n := utf8.DecodeRuneInString(key)
-		valid := target == ":" || target == "!"
+		valid := target == ":" || target == "!" || target == "M" || target == "'"
 		for _, c := range commands {
 			if key == ":" || (key == c.key && key != "n" && key != "N") {
 				return nil, fmt.Errorf("shortcut %q is already used", key)
@@ -140,6 +140,13 @@ func (m model) openPanel(kind toolMode) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		p.marks = marks
+		if kind == namedSave {
+			p.dest, err = m.bookmarkFolder()
+			if err != nil {
+				m.err = err.Error()
+				return m, nil
+			}
+		}
 	}
 	m.panel = p
 	return m, nil
@@ -150,7 +157,9 @@ func (p panel) choices() []choice {
 	if p.kind == bookmarkList {
 		items = make([]choice, 0, len(p.marks))
 		for name, path := range p.marks {
-			items = append(items, choice{name + "   " + display(string(path)), name})
+			// Search the path shown in the browser. The absolute HOME prefix
+			// would make unrelated folders match the same short queries.
+			items = append(items, choice{display(homePath(string(path))), name})
 		}
 		slices.SortFunc(items, func(a, b choice) int { return strings.Compare(a.key, b.key) })
 	}
@@ -160,6 +169,9 @@ func (p panel) choices() []choice {
 	labels := make([]string, len(items))
 	for i, item := range items {
 		labels[i] = item.label
+		if p.kind == bookmarkList {
+			labels[i] = item.key + "   " + item.label
+		}
 		if p.kind == palette && item.key == "n" && len(p.input) >= 2 {
 			query := strings.ToLower(p.input)
 			if strings.HasPrefix("mkdir", query) || strings.HasPrefix("create folder", query) {
@@ -203,16 +215,12 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if p.kind == quickSave || p.kind == quickJump {
+	if p.kind == quickJump {
 		if k.Paste || k.Alt || !bookmarkName.MatchString(key) || len(key) != 1 {
 			m.err = "Choose a letter or digit"
 			return m, nil
 		}
-		p.input = key
-		if p.kind == quickJump {
-			return m.jumpMark(key)
-		}
-		return m.prepareMark()
+		return m.jumpMark(key)
 	}
 	switch key {
 	case "up", "ctrl+p", "down", "ctrl+n":
@@ -294,6 +302,28 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m model) markSelection() (tea.Model, tea.Cmd) {
+	dest, err := m.bookmarkFolder()
+	if err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	marks, _, err := readBookmarks()
+	if err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	name, exists := marks.aliasFor(dest)
+	if exists {
+		return m.bookmarkNotice("Already saved · nav " + name + " · b to browse")
+	}
+	if err = saveBookmark(name, dest, nil); err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	return m.bookmarkNotice("Saved · nav " + name + " · b to browse")
+}
+
 func (m model) prepareMark() (tea.Model, tea.Cmd) {
 	if _, ok := m.panel.marks[m.panel.input]; ok {
 		m.panel.kind = confirmReplace
@@ -303,7 +333,7 @@ func (m model) prepareMark() (tea.Model, tea.Cmd) {
 }
 
 func (m model) commitMark() (tea.Model, tea.Cmd) {
-	name, path := m.panel.input, m.cwd
+	name, path := m.panel.input, m.panel.dest
 	message := "Saved bookmark " + name
 	if m.panel.kind == confirmDelete {
 		path = ""
@@ -314,6 +344,10 @@ func (m model) commitMark() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.panel = panel{}
+	return m.bookmarkNotice(message)
+}
+
+func (m model) bookmarkNotice(message string) (tea.Model, tea.Cmd) {
 	m.flash = message
 	return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearFlashMsg{} })
 }
@@ -375,19 +409,14 @@ func (m model) panelView() string {
 		if p.kind == confirmDelete {
 			prompt = "Remove bookmark " + p.input + "?  y / n"
 		} else {
-			lines = append(lines, "New  "+tail(display(m.cwd), w-5))
+			lines = append(lines, "New  "+tail(display(p.dest), w-5))
 		}
 		hint = prompt
-	case quickSave, quickJump, namedSave:
-		prompt := "Bookmark current folder · press a letter"
-		if p.kind == quickJump {
-			prompt = "Jump to bookmark · press a letter"
-		}
-		if p.kind == namedSave {
-			prompt = "Bookmark name  " + display(p.input) + "▏"
-			hint = "Enter save  ·  Esc cancel"
-		}
-		lines = []string{pathStyle.Render(tail(display(m.cwd), w)), searchInput.Render(prompt)}
+	case quickJump:
+		lines = []string{searchInput.Render("Jump to bookmark · press a letter")}
+	case namedSave:
+		hint = "Enter save  ·  Esc cancel"
+		lines = []string{pathStyle.Render(tail(display(p.dest), w)), searchInput.Render("Bookmark name  " + display(p.input) + "▏")}
 	case palette, bookmarkList:
 		return m.menuView()
 	case editName:

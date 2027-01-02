@@ -101,3 +101,41 @@ func BenchmarkCommandMenu(b *testing.B) {
 		})
 	}
 }
+
+// Measure key-to-content latency, including any scheduling delay, but
+// exclude the terminal's own frame rate and filesystem fixture creation.
+func BenchmarkPreviewSelection(b *testing.B) {
+	root := b.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			b.Fatal(err)
+		}
+		for i := range 1001 {
+			if err := os.WriteFile(filepath.Join(root, name, fmt.Sprint(i)), nil, 0600); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, cold := range []bool{true, false} {
+		b.Run(map[bool]string{true: "cold", false: "repeat"}[cold], func(b *testing.B) {
+			m := model{cwd: root, width: 128, height: 32, preview: true, entries: entries, allEntries: entries}
+			for b.Loop() {
+				if cold {
+					m = model{cwd: root, width: 128, height: 32, preview: true, entries: entries, allEntries: entries}
+				}
+				m.cursor = 1 - m.cursor
+				cmd := m.details()
+				for cmd != nil {
+					cmd = step(&m, cmd())
+				}
+				if len(m.previewLines) == 0 {
+					b.Fatal("missing preview")
+				}
+			}
+		})
+	}
+}

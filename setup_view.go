@@ -16,11 +16,15 @@ func (m setupFlowModel) layout() (indent string, width int) {
 	if m.width >= 38 {
 		indent = "  "
 	}
-	return indent, max(1, min(84, m.width-2*len(indent)))
+	limit := 60
+	if m.step == stepShowManual {
+		limit = 84
+	}
+	return indent, max(1, min(limit, m.width-2*len(indent)))
 }
 
 func (m setupFlowModel) header(width int) string {
-	name := [...]string{"Shell setup", "Manual setup", "Folder icons", "Try the tutorial?"}[m.step]
+	name := [...]string{"Shell setup", "Manual setup", "Folder icons", "Quick tour"}[m.step]
 	number := [...]int{1, 1, 2, 3}[m.step]
 	return flowHeading(name, number, 3, width)
 }
@@ -84,77 +88,76 @@ func (m setupFlowModel) controls(width int) string {
 	return columns(left, right, width)
 }
 
-func (m setupFlowModel) option(i int, label, description string, stacked bool) []string {
-	mark, style := "  ", tourTitle
-	if m.cursor == i {
-		mark, style = tourAccent.Render("› "), tourAccent
+// A short visual example and two choices. Keep the active row obvious
+// on terminals with limited color support or no icon font.
+func (m setupFlowModel) option(index, width int, label, detail string) string {
+	mark := "  "
+	if index == m.cursor {
+		mark = "› "
 	}
-	line := mark + style.Render(label)
-	if description == "" {
-		return []string{line}
+	if detail != "" {
+		col := min(20, max(len(label)+1, width-ansi.StringWidth(detail)-3))
+		if width >= col+3+ansi.StringWidth(detail) {
+			label = padCell(label, col) + detail
+		}
 	}
-	if stacked {
-		return []string{line, "  " + tourSoft.Render(description)}
+	if index == m.cursor {
+		return tourAccent.Background(cursorBg).Render(padCell(mark+label, width))
 	}
-	return []string{line + strings.Repeat(" ", max(1, 16-ansi.StringWidth(line))) + tourSoft.Render(description)}
+	return tourSoft.Render(mark + label)
 }
 
 func (m setupFlowModel) choices(width int) []string {
-	path := "~/" + shellRCName()
-	var rows, first, second []string
+	var sample []string
+	var first, second string
+	roomy := width >= 42 && m.height >= 12
 	switch m.step {
 	case stepWrapper:
-		if width >= 42 && m.height >= 12 {
-			intro := "When you choose a folder, nav runs cd in your shell."
-			if width < len(intro) {
-				intro = "Choose a folder in nav to run cd."
+		path := "~/" + shellRCName()
+		if roomy {
+			sample = []string{
+				tourTitle.Render("Enter changes folders in your shell."),
+				"",
+				"  " + tourAccent.Render("Projects/") + "   " + tourKey.Render(" Enter ") + tourSoft.Render("  →  ") + tourTitle.Render("cd ~/Projects"),
 			}
-			rows = []string{tourTitle.Render(intro), ""}
-			auto, manual := "nav adds a function to "+path+".", "Copy the function into "+path+" yourself."
-			if len(manual)+2 > width {
-				manual = "Paste the code into " + path
-			}
-			if len(auto)+2 > width || len(manual)+2 > width {
-				rows = []string{tourTitle.Render(path), ""}
-				auto, manual = "Let nav add the shell function.", "Copy and paste the function yourself."
-			}
-			first = m.option(0, "Set up automatically", auto, true)
-			second = m.option(1, "Set up manually", manual, true)
+		}
+		if roomy && width >= len(path)+31 {
+			first = m.option(0, width, "Automatic", "Add a function to "+path)
+			second = m.option(1, width, "Manual", "Copy the function yourself")
 		} else {
-			rows = []string{tourSoft.Render(tail(path, width))}
-			first = m.option(0, "Let nav edit the file", "", false)
-			second = m.option(1, "Copy the code myself", "", false)
+			sample = append(sample, tourSoft.Render(tail(path, width)))
+			first = m.option(0, width, "Let nav edit this file", "")
+			second = m.option(1, width, "Copy the code myself", "")
 		}
 	case stepNerdFont:
-		rows = iconSample(width, m.height)
-		icons, plain := "See icons? Either works.", "See a box? Choose this."
-		if width < 40 {
-			icons, plain = "Icons? Either", "Box? This one"
+		sample = iconSample(width, m.height)
+		icons, plain := "I see icons", "I see boxes or prefer text"
+		if width < 42 {
+			icons, plain = "Icons", "Boxes"
 		}
-		if width < 29 {
-			icons, plain = "Icons? OK", "Box? Here"
-		}
-		first = m.option(0, "Nerd Font", icons, false)
-		second = m.option(1, "Plain text", plain, false)
+		first = m.option(0, width, "Nerd Font", icons)
+		second = m.option(1, width, "Plain text", plain)
 	case stepTutorial:
-		if width >= 44 && m.height >= 11 {
-			rows = []string{tourTitle.Render("Practice the keys in a sample folder."), ""}
+		if roomy {
+			sample = []string{tourTitle.Render("Try nav in a practice folder."), "",
+				"  " + keyHint("↑↓", "Move") + "    " + keyHint("→", "Open") + "    " + keyHint("/", "Search")}
 		}
-		first = m.option(0, "Yes, show me around", "", false)
-		second = m.option(1, "No, skip for now", "", false)
+		first = m.option(0, width, "Start tutorial", "9 steps · no changes")
+		const skip, replay = "Skip for now", "Replay with nav --guide"
+		second = m.option(1, width, skip, replay)
+		if width < len(skip)+len(replay)+4 {
+			sample = append(sample, tourSoft.Render("Replay   ")+tourAccent.Render("nav --guide"))
+		}
 	}
-	rows = append(rows, first...)
 	if m.height >= 14 {
-		rows = append(rows, "")
-	}
-	rows = append(rows, second...)
-	if m.step == stepTutorial {
-		if m.height >= 9 {
-			rows = append(rows, "")
+		// Anchor both choices to the same rows across all three steps.
+		for len(sample) < 5 {
+			sample = append(sample, "")
 		}
-		rows = append(rows, tourSoft.Render("Run later   ")+tourAccent.Render("nav --guide"))
+	} else if m.height >= 9 && len(sample) < 5 {
+		sample = append(sample, "")
 	}
-	return rows
+	return append(sample, first, second)
 }
 
 // Reserve rows for the title, destination, actions and footer before fitting
@@ -295,7 +298,7 @@ func (m setupFlowModel) printSummary() {
 	} else {
 		fmt.Fprintln(os.Stderr, "  "+m.wrapperMsg)
 	}
-	fmt.Fprintln(os.Stderr, "  Open a new terminal and run "+tourAccent.Render("nav")+".")
-	fmt.Fprintln(os.Stderr, "\n  "+tourAccent.Render("nav --guide")+"  Tutorial    "+tourSoft.Render("nav --uninstall")+"  Remove nav")
+	fmt.Fprintln(os.Stderr, "  Run "+tourAccent.Render("nav")+" in a new terminal.")
+	fmt.Fprintln(os.Stderr, "  "+tourAccent.Render("nav --help")+"  Shortcuts    "+tourSoft.Render("nav --guide")+"  Replay")
 	fmt.Fprintln(os.Stderr)
 }

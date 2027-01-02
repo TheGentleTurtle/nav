@@ -60,6 +60,9 @@ type model struct {
 	shortcuts     map[string]string
 	preview       bool
 	previewLines  []string
+	previewMemo   []previewRecord
+	stopPreview   context.CancelFunc
+	previewSlots  chan struct{}
 	cwd           string
 	entries       []os.DirEntry
 	cursor        int
@@ -304,9 +307,7 @@ func (m *model) search() tea.Cmd {
 		return m.details()
 	}
 	m.entries, m.matchIndices = nil, nil
-	m.detailID++
-	m.detail = ""
-	m.previewLines = nil
+	m.clearDetails()
 	m.searching = true
 	return func() tea.Msg {
 		select {
@@ -320,6 +321,7 @@ func (m *model) search() tea.Cmd {
 }
 
 type detailMsg struct {
+	record        previewRecord
 	lines         []string
 	child, parent snapshot
 	id            uint64
@@ -328,14 +330,43 @@ type detailMsg struct {
 
 type detailRequest uint64
 
-func (m *model) details() tea.Cmd {
+func (m *model) clearDetails() {
+	if m.stopPreview != nil {
+		m.stopPreview()
+		m.stopPreview = nil
+	}
 	m.detailID++
-	m.detail = ""
-	m.previewLines = nil
-	if len(m.entries) == 0 {
+	m.detail, m.previewLines = "", nil
+}
+
+func (m *model) details() tea.Cmd {
+	m.clearDetails()
+	if len(m.entries) == 0 && (!m.showParent() || m.parent.path != "") {
 		return nil
 	}
 	id := m.detailID
+	if m.splitView() {
+		// Start visible content immediately. Limit simultaneous filesystem
+		// reads and discard superseded work before it can enter the queue.
+		if m.previewSlots == nil {
+			m.previewSlots = make(chan struct{}, 2)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		m.stopPreview = cancel
+		view, path := *m, m.target()
+		return func() tea.Msg {
+			select {
+			case <-ctx.Done():
+				return nil
+			case view.previewSlots <- struct{}{}:
+				defer func() { <-view.previewSlots }()
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			return view.readPreview(ctx, path, id)
+		}
+	}
 	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return detailRequest(id) })
 }
 
@@ -345,10 +376,7 @@ func detailFor(path string) string {
 		return "unavailable"
 	}
 	if !info.IsDir() {
-		if info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
-			return "executable · " + humanSize(info.Size())
-		}
-		return humanSize(info.Size())
+		return fileDetail(info)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -363,6 +391,13 @@ func detailFor(path string) string {
 		return "1000+ items"
 	}
 	return itemCount(len(names))
+}
+
+func fileDetail(info os.FileInfo) string {
+	if info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+		return "executable · " + humanSize(info.Size())
+	}
+	return humanSize(info.Size())
 }
 
 func itemCount(n int) string {
@@ -392,7 +427,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case finaleListing:
 		return m.acceptFinaleListing(v)
 	case pollDirectory:
-		if v.path == m.cwd && !sameDirectory(v.info, m.stamp) && m.mode == modeNormal && m.panel.kind == closed && !m.loading && !m.searching && !m.filtering && m.err == "" {
+		if m.guide == nil && v.path == m.cwd && !sameDirectory(v.info, m.stamp) && m.mode == modeNormal && m.panel.kind == closed && !m.loading && !m.searching && !m.filtering && m.err == "" {
 			reload := m.navigate(m.cwd)
 			cmd = tea.Batch(reload, watchDirectory(m.cwd))
 		} else {
@@ -405,7 +440,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.details()
 		}
 		m.treeScroll = min(m.treeScroll, m.treeMaxScroll())
-		m.helpScroll = min(m.helpScroll, max(0, len(m.renderedHelpLines())-max(1, m.height-2)))
+		if m.helpScroll > 0 {
+			if m.mode == modeHelp {
+				m.helpScroll = scrollHelp("", m.helpScroll, len(m.renderedHelpLines()), max(1, m.height-2))
+			} else if m.guide != nil && m.guide.route.step == routeComplete {
+				m.helpScroll = scrollHelp("", m.helpScroll, len(m.keyboardReference(false)), m.referenceHeight())
+			}
+		}
 	case listing:
 		if m.job == nil || m.job != v.job {
 			return m, nil
@@ -471,24 +512,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.acceptTree(v.result)
 		}
 	case detailRequest:
-		if uint64(v) == m.detailID && len(m.entries) > 0 {
+		if uint64(v) == m.detailID && !m.splitView() && len(m.entries) > 0 {
 			path := m.target()
-			cmd = func() tea.Msg { return m.readDetails(path, uint64(v)) }
+			cmd = func() tea.Msg { return detailMsg{id: uint64(v), text: detailFor(path)} }
 		}
 	case detailMsg:
 		if v.id == m.detailID {
 			m.detail = v.text
 			m.previewLines = v.lines
-			m.cache.remember(v.child)
-			m.cache.remember(v.parent)
-			m.parent = v.parent
-			m.parentFocus = -1
-			for i, e := range v.parent.entries {
-				if e.Name() == filepath.Base(m.cwd) {
-					m.parentFocus = i
-					break
-				}
-			}
+			m.acceptPreview(v)
 		}
 	case actionResult:
 		if v.err != nil {
@@ -545,6 +577,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if key == "ctrl+c" {
+		m.clearDetails()
 		if m.cancel != nil {
 			m.cancel()
 		}
@@ -709,7 +742,7 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 	case "n", "N":
 		return m.startName(key == "N")
 	case "m":
-		return m.openPanel(quickSave)
+		return m.markSelection()
 	case "M":
 		return m.openPanel(namedSave)
 	case "'":
@@ -741,6 +774,10 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 	case "l", "right", "enter", " ":
 		return m.activate(key)
 	case "s", ".", "r", "ctrl+r":
+		if key == "r" || key == "ctrl+r" {
+			m.clearDetails()
+			m.previewMemo, m.cache = nil, nil
+		}
 		if key == "s" {
 			m.sortMode = (m.sortMode + 1) % 3
 		}

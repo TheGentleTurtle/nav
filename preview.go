@@ -75,37 +75,77 @@ func (m model) showParent() bool {
 	return m.splitView() && m.width >= 118 && filepath.Dir(m.cwd) != m.cwd
 }
 
-func previewDir(path string, hidden, folders bool, cached snapshot) (snapshot, bool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return snapshot{}, false, err
+// Partial samples are eligible for display reuse only. They must never
+// become a directory listing, even if the timestamp is unchanged.
+type previewRecord struct {
+	path            string
+	info            os.FileInfo
+	hidden, folders bool
+	lines           []string
+	text            string
+}
+
+func (m *model) acceptPreview(v detailMsg) {
+	if v.record.info != nil {
+		next := []previewRecord{v.record}
+		for _, old := range m.previewMemo {
+			if len(next) == 8 {
+				break
+			}
+			if old.path != v.record.path {
+				next = append(next, old)
+			}
+		}
+		m.previewMemo = next
 	}
-	if sameDirectory(cached.info, info) {
-		return cached, false, nil
+	m.cache.remember(v.child)
+	if v.parent.path == "" {
+		return
+	}
+	m.cache.remember(v.parent)
+	m.parent, m.parentFocus = v.parent, -1
+	for i, e := range v.parent.entries {
+		if e.Name() == filepath.Base(m.cwd) {
+			m.parentFocus = i
+			break
+		}
+	}
+}
+
+func (m model) sampleDirectory(ctx context.Context, path string, info os.FileInfo) (snapshot, int, error) {
+	if cached := m.cache.lookup(path, m.showHidden, m.foldersOnTop); sameDirectory(cached.info, info) {
+		return cached, len(cached.entries), nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return snapshot{}, false, err
+		return snapshot{}, 0, err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(opened, info) {
+		return snapshot{}, 0, os.ErrInvalid
+	}
 	batch, err := f.ReadDir(1001)
 	if err != nil && err != io.EOF {
-		return snapshot{}, false, err
+		return snapshot{}, 0, err
 	}
-	partial := len(batch) > 1000
 	entries := batch[:0]
 	for _, e := range batch[:min(len(batch), 1000)] {
-		if hidden || !strings.HasPrefix(e.Name(), ".") {
+		if m.showHidden || !strings.HasPrefix(e.Name(), ".") {
 			entries = append(entries, e)
 		}
 	}
-	if err = sortEntries(context.Background(), entries, sortName, folders); err != nil {
-		return snapshot{}, false, err
+	if err = sortEntries(ctx, entries, sortName, m.foldersOnTop); err != nil {
+		return snapshot{}, 0, err
 	}
-	if partial {
+	if len(batch) > 1000 {
 		info = nil
 	}
-	return snapshot{path, info, hidden, folders, entries}, partial, nil
+	count := len(entries)
+	if info == nil {
+		count = len(batch)
+	}
+	return snapshot{path, info, m.showHidden, m.foldersOnTop, entries}, count, nil
 }
 
 func previewFile(path string, info os.FileInfo) []string {
@@ -154,43 +194,62 @@ func previewFile(path string, info os.FileInfo) []string {
 	return lines
 }
 
-func (m model) readDetails(path string, id uint64) detailMsg {
-	r := detailMsg{id: id, text: detailFor(path)}
-	if !m.splitView() {
+func (m model) readPreview(ctx context.Context, path string, id uint64) detailMsg {
+	r := detailMsg{id: id}
+	if m.showParent() && m.parent.path == "" {
+		dir := filepath.Dir(m.cwd)
+		if info, err := os.Stat(dir); err == nil {
+			r.parent, _, _ = m.sampleDirectory(ctx, dir, info)
+		}
+	}
+	if ctx.Err() != nil || len(m.entries) == 0 {
 		return r
 	}
-	if m.showParent() {
-		dir := filepath.Dir(m.cwd)
-		r.parent, _, _ = previewDir(dir, m.showHidden, m.foldersOnTop, m.cache.lookup(dir, m.showHidden, m.foldersOnTop))
-	}
 	info, err := os.Lstat(path)
-	switch {
-	case err != nil:
-		r.lines = []string{"Item unavailable"}
-	case info.Mode()&os.ModeSymlink != 0:
-		dest, err := os.Readlink(path)
-		if err == nil {
+	if err != nil {
+		r.text, r.lines = "unavailable", []string{"Item unavailable"}
+		return r
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		r.text = "link"
+		r.lines = []string{"Link unavailable"}
+		if dest, err := os.Readlink(path); err == nil {
 			r.lines = []string{"→ " + display(dest)}
 		}
-	case info.IsDir():
-		s, partial, err := previewDir(path, m.showHidden, m.foldersOnTop, m.cache.lookup(path, m.showHidden, m.foldersOnTop))
-		if err != nil {
-			r.lines = []string{"Unreadable folder"}
-			break
-		}
-		r.child = s
-		if partial {
-			r.lines = append(r.lines, "First 1,000 entries…")
-		}
-		for _, e := range s.entries[:min(200, len(s.entries))] {
-			r.lines = append(r.lines, previewName(e))
-		}
-		if len(r.lines) == 0 {
-			r.lines = []string{"Empty folder"}
-		}
-	default:
-		r.lines = previewFile(path, info)
+		return r
 	}
+	if !info.IsDir() {
+		// Keep file contents out of the session cache.
+		r.text, r.lines = fileDetail(info), previewFile(path, info)
+		return r
+	}
+	for _, old := range m.previewMemo {
+		if old.path == path && old.hidden == m.showHidden && old.folders == m.foldersOnTop && sameDirectory(old.info, info) {
+			r.text, r.lines = old.text, old.lines
+			return r
+		}
+	}
+	s, count, err := m.sampleDirectory(ctx, path, info)
+	if err != nil {
+		r.text, r.lines = "unavailable", []string{"Unreadable folder"}
+		return r
+	}
+	r.text = itemCount(count)
+	if count > 1000 {
+		r.text = "1000+ items"
+	}
+	if s.info == nil {
+		r.lines = append(r.lines, "First 1,000 entries…")
+	} else {
+		r.child = s
+	}
+	for _, e := range s.entries[:min(200, len(s.entries))] {
+		r.lines = append(r.lines, previewName(e))
+	}
+	if len(r.lines) == 0 {
+		r.lines = []string{"Empty folder"}
+	}
+	r.record = previewRecord{path, info, m.showHidden, m.foldersOnTop, r.lines, r.text}
 	return r
 }
 

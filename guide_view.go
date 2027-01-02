@@ -81,10 +81,6 @@ func (m model) topicPrompt(g *guideState) (instruction, string) {
 				}
 			}
 		}
-	case marksLesson:
-		if m.panel.kind == namedSave && !g.finished() && !strings.HasPrefix("project", m.panel.input) {
-			next = instruction{"Ctrl+U", "Clear the name"}
-		}
 	case settingsLesson:
 		if next.key == "→" && settingsFields()[m.settingsCursor].kind == "action" {
 			next = instruction{"↓", "Move to a setting"}
@@ -243,12 +239,9 @@ func (m model) routeView(g *guideState) string {
 	for i := range rows {
 		rows[i] = "  " + rows[i]
 	}
-	// Reserve all five rows while filtering so the prompt stays put.
-	listRows := 1 + len(m.allEntries)
-	if g.route.folder == practiceSearch {
-		listRows++ // search input
-	}
-	m.height = min(m.height, listRows+len(rows))
+	// Anchor the instruction to the same row as folders open and close.
+	// Reserve the tallest listing, including its search field.
+	m.height = min(m.height, 2+len(practiceFolders[practiceSearch])+len(rows))
 	return m.practiceView(rows)
 }
 
@@ -276,7 +269,7 @@ func (m model) guideView() string {
 		return m.finaleView(g)
 	}
 	if g.route.step == routeComplete {
-		return m.completionView(g)
+		return m.completionView()
 	}
 	if g.page <= browseLesson {
 		m = g.route.browser(&m)
@@ -337,16 +330,9 @@ func (m model) practiceView(card []string) string {
 	live.height = y + 1
 	live.fixOffset()
 	live.treeScroll = min(live.treeScroll, live.treeMaxScroll())
-	if live.panel.kind == namedSave || live.panel.kind == quickSave {
-		live.panel = panel{}
-	}
 	lines := make([]string, y)
 	if y > 0 {
 		copy(lines, strings.Split(live.View(), "\n"))
-		switch m.panel.kind {
-		case namedSave:
-			lines[y-1] = searchInput.Render("Practice name  " + display(m.panel.input) + "▏")
-		}
 	}
 	lines = append(lines, card...)
 	return frame(strings.Join(lines, "\n"), m.width, m.height)

@@ -105,9 +105,8 @@ func (m model) finishName(result nameResult) (tea.Model, tea.Cmd) {
 	if strings.HasPrefix(name, ".") {
 		m.showHidden = true
 	}
-	m.cache = nil
-	m.detailID++
-	m.detail, m.previewLines = "", nil
+	m.cache, m.previewMemo = nil, nil
+	m.clearDetails()
 	m.history[m.cwd] = name
 	m.newJob()
 	m.loading = true

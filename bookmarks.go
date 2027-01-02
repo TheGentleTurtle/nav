@@ -47,7 +47,7 @@ func bookmarkTarget(name string) (string, error) {
 func (marks bookmarks) target(name string) (string, error) {
 	path, ok := marks[name]
 	if !ok {
-		return "", fmt.Errorf("no bookmark %q · use M to save one", name)
+		return "", fmt.Errorf("no bookmark %q · press b in nav to browse", name)
 	}
 	info, err := os.Stat(string(path))
 	if err != nil {
@@ -83,4 +83,64 @@ func saveBookmark(name, path string, expected []byte) error {
 		return err
 	}
 	return replaceFile(dataPath("bookmarks.json"), raw, append(data, '\n'))
+}
+
+// Match Enter's destination, including directory links. Never silently
+// bookmark the parent if a highlighted directory disappeared.
+func (m model) bookmarkFolder() (string, error) {
+	if len(m.entries) == 0 && m.filter != "" {
+		return "", fmt.Errorf("No match · Esc to clear the search")
+	}
+	target := m.target()
+	info, err := os.Stat(target)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return target, nil
+	}
+	if len(m.entries) == 0 || m.entries[m.cursor].IsDir() {
+		return "", fmt.Errorf("Folder changed · r to refresh")
+	}
+	return m.cwd, nil
+}
+
+// Derive a shell-friendly alias without changing how paths are stored.
+// Keep both entries when two different folders have the same basename.
+func (marks bookmarks) aliasFor(path string) (string, bool) {
+	var existing string
+	for name, saved := range marks {
+		if string(saved) == path && (existing == "" || name < existing) {
+			existing = name
+		}
+	}
+	if existing != "" {
+		return existing, true
+	}
+	var slug strings.Builder
+	separator := false
+	for _, r := range strings.ToLower(filepath.Base(path)) {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
+			separator = slug.Len() > 0
+			continue
+		}
+		if separator {
+			slug.WriteByte('-')
+			separator = false
+		}
+		slug.WriteRune(r)
+		if slug.Len() >= 62 {
+			break
+		}
+	}
+	base := slug.String()
+	if base == "" {
+		base = "folder"
+	}
+	name := base
+	for i := 2; marks[name] != nil; i++ {
+		suffix := fmt.Sprintf("-%d", i)
+		name = base[:min(len(base), 64-len(suffix))] + suffix
+	}
+	return name, false
 }

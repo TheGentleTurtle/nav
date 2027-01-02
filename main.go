@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const version = "1.6.0"
+const version = "1.7.0"
 
 // Package-level styles are built before init runs. Bind them to the same
 // terminal as the browser, even when the shell captures stdout.
@@ -51,7 +51,8 @@ end
 
 const scrolloff = 3
 
-const helpText = `nav v` + version + ` — terminal directory navigator
+func commandLineHelp() string {
+	return `nav v` + version + ` — terminal directory navigator
 https://getnav.dev   |   https://github.com/TheGentleTurtle/nav
 
 Usage:
@@ -65,72 +66,9 @@ Usage:
   nav -u, --uninstall        Remove exact nav wrappers and uninstall via Homebrew
                              Keep settings and bookmarks
 
-Navigation:
-  ↑ ↓                  Move up or down one row (cursor wraps)
-  → / ←                Enter folder / go to parent
-  Vim keys             h = ←   j = ↓   k = ↑   l = →
-  g / G                Top / bottom
-  PgUp / PgDn          Move one page
-  Shift+↑ / Shift+↓    Move ten rows (K up, J down)
-  r                    Refresh
-  Ctrl+C               Quit from any mode
-  ~                    Jump to home directory
-
-Action:
-  n                    Create a folder here
-  N (Shift+n)          Rename the selected file or folder
-  enter                cd (folder = into; file = current dir)
-  space                cd into current directory (ignore cursor)
-  o                    Open in default app
-  R                    Reveal selected item in Finder
-  t                    Show file tree (interactive)
-  c                    Copy path to clipboard
-
-View:
-  :                    Search commands
-  m + letter           Bookmark current folder
-  M                    Save named bookmark
-  ' + letter           Jump to quick bookmark
-  b                    Browse bookmarks
-  p                    Toggle preview
-  /                    Fuzzy search
-  s                    Cycle sort: name -> modified -> size
-  [.]                  Toggle hidden files
-
-System:
-  ,                    Open settings
-  ?                    Open help (also accessible from settings)
-  q                    Quit
-
-Tree mode:
-  ↑ ↓ or k / j         Scroll one line
-  g / G                Top / bottom
-  ← / →                Decrease/increase depth (0 → ∞ → 0)
-  f                    Toggle files vs folders only
-  .                    Toggle hidden files
-  i                    Toggle skip ignored (node_modules, .git, etc.)
-  m                    Toggle format: ASCII or Markdown
-  r                    Refresh tree from disk
-  c                    Copy tree to clipboard
-  S                    Save tree to file (.txt or .md)
-  esc/q                Back to file list
-
-Settings:
-  Settings persist to ~/.config/nav/config.json
-  Configurable: display (hidden, folders-on-top, sort, nerd font, shortcut hints),
-    behavior (smart Enter), tree defaults (depth, files, hidden, skip-ignored, format)
-  Shortcut hints: none / minimal (default) / full — controls how much keyboard help
-    is shown in the bottom status bars across nav, search, tree, settings, and help.
-  Smart Enter: when on, Enter on a file opens it instead of cd'ing
-
-Search mode:
-  type                 Fuzzy filter files by name
-  ↑ ↓                  Move cursor in results
-  → / ←                Enter folder / go to parent
-  / or Tab             Accept results and browse them
-  enter                cd into folder (or open file with smart Enter)
-  esc                  Clear filter
-  backspace / Ctrl+U   Delete last character / reset query
+` + strings.Join((model{}).keyboardReference(true), "\n") + `
+Settings live in ~/.config/nav/config.json. Press , to edit and S to save.
+Smart Enter opens files in their default app.
 
 More info: https://getnav.dev
 
@@ -144,6 +82,7 @@ Shell wrapper:
 
 ` + fishWrapper + `
 `
+}
 
 func main() {
 	initStyles()
@@ -162,7 +101,7 @@ func main() {
 			runBrowser(standaloneGuide())
 			return
 		case "--help", "-h":
-			fmt.Fprint(os.Stderr, helpText)
+			fmt.Fprint(os.Stderr, commandLineHelp())
 			os.Exit(0)
 		case "--version", "-v":
 			fmt.Fprintf(os.Stderr, "nav v%s\n", version)

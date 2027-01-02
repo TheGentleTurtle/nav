@@ -16,14 +16,16 @@ import (
 
 func TestBookmarkConfirmation(t *testing.T) {
 	m := fixture(t)
-	root := m.cwd
-	press(&m, "mp")
+	root := m.target()
+	press(&m, "Mp")
+	special(&m, tea.KeyEnter)
 	if got, err := bookmarkTarget("p"); err != nil || got != root {
 		t.Fatalf("%q %v", got, err)
 	}
-	cmd := press(&m, "l")
-	step(&m, cmd())
-	press(&m, "mpy")
+	press(&m, "G")
+	press(&m, "Mpy")
+	special(&m, tea.KeyBackspace)
+	special(&m, tea.KeyEnter)
 	if m.panel.kind != confirmReplace || !strings.Contains(m.View(), "Replace p?") {
 		t.Fatal(m.View())
 	}
@@ -33,17 +35,22 @@ func TestBookmarkConfirmation(t *testing.T) {
 	if got, _ := bookmarkTarget("p"); got != root {
 		t.Fatal("overwrote without confirmation")
 	}
-	press(&m, "mp")
+	press(&m, "Mp")
+	special(&m, tea.KeyEnter)
 	press(&m, "y")
 	if got, _ := bookmarkTarget("p"); got != m.cwd {
 		t.Fatal(got)
 	}
-	cmd = press(&m, "h")
-	step(&m, cmd())
+
+	press(&m, "g")
+	step(&m, special(&m, tea.KeyRight)())
+	if m.cwd != root {
+		t.Fatal(m.cwd)
+	}
 	press(&m, "'")
-	cmd = press(&m, "p")
+	cmd := press(&m, "p")
 	step(&m, cmd())
-	if filepath.Base(m.cwd) != "alpha" {
+	if m.cwd != filepath.Dir(root) {
 		t.Fatal(m.cwd)
 	}
 	press(&m, "b")
@@ -65,7 +72,7 @@ func TestBookmarkSafety(t *testing.T) {
 	press(&m, "M")
 	press(&m, "project")
 	special(&m, tea.KeyEnter)
-	if got, err := bookmarkTarget("project"); err != nil || got != m.cwd {
+	if got, err := bookmarkTarget("project"); err != nil || got != m.target() {
 		t.Fatal(got, err)
 	}
 	if _, err := bookmarkTarget("proj"); err == nil {
@@ -132,8 +139,7 @@ func TestPreviewAndCache(t *testing.T) {
 	if m.splitView() {
 		t.Fatal("preview should start off")
 	}
-	press(&m, "p")
-	load := step(&m, detailRequest(m.detailID))
+	load := press(&m, "p")
 	step(&m, load())
 	if !strings.Contains(m.View(), "child/") || !m.showParent() {
 		t.Fatal(m.View())
@@ -141,14 +147,14 @@ func TestPreviewAndCache(t *testing.T) {
 	if m.cache.lookup(m.target(), false, true).info == nil {
 		t.Fatal("child was not prefetched")
 	}
-	old := m.readDetails(m.target(), m.detailID)
+	old := m.details()()
 	press(&m, "G")
 	step(&m, old)
 	if m.previewLines != nil {
 		t.Fatal("stale preview")
 	}
 	check(t, os.WriteFile(m.target(), []byte("safe\x1b[2J\ntext"), 0600))
-	step(&m, m.readDetails(m.target(), m.detailID))
+	step(&m, m.details()())
 	if !strings.Contains(m.View(), "safe\\x1b[2J") {
 		t.Fatal(m.View())
 	}
@@ -164,7 +170,7 @@ func TestPreviewAndCache(t *testing.T) {
 		}
 	}
 	check(t, os.WriteFile(m.target(), []byte("abc\x00def"), 0600))
-	if !strings.Contains(m.readDetails(m.target(), m.detailID).lines[0], "Binary") {
+	if !strings.Contains(m.details()().(detailMsg).lines[0], "Binary") {
 		t.Fatal("binary treated as text")
 	}
 	for i := range 30 {
@@ -254,8 +260,10 @@ func TestContextCommands(t *testing.T) {
 
 func TestBookmarkPromptBounds(t *testing.T) {
 	m := fixture(t)
-	press(&m, "mp")
-	press(&m, "mp")
+	press(&m, "Mp")
+	special(&m, tea.KeyEnter)
+	press(&m, "Mp")
+	special(&m, tea.KeyEnter)
 	for _, size := range [][2]int{{1, 1}, {10, 2}, {50, 8}, {100, 20}} {
 		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		lines := strings.Split(m.View(), "\n")

@@ -14,36 +14,47 @@ import (
 // A single outstanding tick drives the scene. Elapsed time, rather than a
 // frame count, lets slow terminals skip frames without extending the wait.
 const (
-	revealStart    = 500 * time.Millisecond
+	revealStart    = 200 * time.Millisecond
 	revealEnd      = 2100 * time.Millisecond
-	logoStart      = 3200 * time.Millisecond
+	revealDuration = 3200 * time.Millisecond
 	logoWipe       = 800 * time.Millisecond
 	logoSlowdown   = 2
-	finaleDuration = logoStart + logoSlowdown*2400*time.Millisecond
+	logoDuration   = logoSlowdown * 2400 * time.Millisecond
 )
 
 type guideFinale struct {
-	start   time.Time
-	elapsed time.Duration
+	revealing bool
+	start     time.Time
+	elapsed   time.Duration
 }
 
 func (f guideFinale) active() bool { return !f.start.IsZero() }
 
 type finaleTick struct {
-	owner *guideState
-	at    time.Time
+	start, at time.Time
 }
 
 func nextFinaleFrame(g *guideState) tea.Cmd {
-	return tea.Tick(time.Second/30, func(at time.Time) tea.Msg { return finaleTick{g, at} })
+	start := g.finale.start
+	return tea.Tick(time.Second/30, func(at time.Time) tea.Msg { return finaleTick{start, at} })
 }
 
 func (m model) startFinale() (tea.Model, tea.Cmd) {
 	if os.Getenv("NAV_REDUCE_MOTION") == "1" {
 		return m.finishPractice()
 	}
+	m.guide.finale = guideFinale{start: time.Now()}
+	return m, nextFinaleFrame(m.guide)
+}
+
+// The title never reads the filesystem. Only Enter from the reference
+// starts the handoff to the user's folders.
+func (m model) startReveal() (tea.Model, tea.Cmd) {
+	if os.Getenv("NAV_REDUCE_MOTION") == "1" {
+		return m.exitGuide()
+	}
 	g := m.guide
-	g.finale = guideFinale{start: time.Now()}
+	g.finale = guideFinale{start: time.Now(), revealing: true}
 	tick := nextFinaleFrame(g)
 	if !g.standalone || m.stamp != nil {
 		return m, tick
@@ -74,7 +85,7 @@ func (m model) finaleSnapshot() tea.Cmd {
 }
 
 func (m model) acceptFinaleListing(msg finaleListing) (tea.Model, tea.Cmd) {
-	if m.guide == nil || msg.owner != m.guide || !m.guide.finale.active() || m.job == nil || m.job.Err() != nil {
+	if m.guide == nil || msg.owner != m.guide || !m.guide.finale.revealing || m.job == nil || m.job.Err() != nil {
 		return m, nil
 	}
 	m.cancel()
@@ -89,12 +100,15 @@ func (m model) acceptFinaleListing(msg finaleListing) (tea.Model, tea.Cmd) {
 }
 
 func (m model) updateFinale(t finaleTick) (tea.Model, tea.Cmd) {
-	if m.guide == nil || t.owner != m.guide || !m.guide.finale.active() {
+	if m.guide == nil || t.start != m.guide.finale.start || !m.guide.finale.active() {
 		return m, nil
 	}
 	f := &m.guide.finale
 	f.elapsed = t.at.Sub(f.start)
-	if f.elapsed >= finaleDuration {
+	if f.revealing && f.elapsed >= revealDuration {
+		return m.exitGuide()
+	}
+	if !f.revealing && f.elapsed >= logoDuration {
 		return m.finishPractice()
 	}
 	return m, nextFinaleFrame(m.guide)
@@ -109,6 +123,7 @@ func (m model) finishPractice() (tea.Model, tea.Cmd) {
 	m.job, m.cancel, m.loading = nil, nil, false
 	m.guide.finale = guideFinale{}
 	m.guide.route.step = routeComplete
+	m.helpScroll = 0
 	return m, nil
 }
 
@@ -272,11 +287,10 @@ func (m model) finaleView(g *guideState) string {
 	if m.height < 6 || m.width < 24 {
 		return screen
 	}
-	// Keep a stable skip hint while the folders and logo move behind it.
 	rows := strings.Split(screen, "\n")
 	footer := ""
-	if m.width >= 40 && g.finale.elapsed < logoStart {
-		footer = tourDone.Render("  ✓ Practice complete")
+	if m.width >= 40 && g.finale.revealing {
+		footer = tourDone.Render("  ✓ Your folders")
 		if m.err != "" {
 			footer = tourSoft.Render("  " + display(m.err))
 		}
@@ -287,43 +301,23 @@ func (m model) finaleView(g *guideState) string {
 
 func (m model) finaleScene(g *guideState) string {
 	t := g.finale.elapsed
-	var live string
-	if t < logoStart+logoWipe {
+	if g.finale.revealing {
 		under := m
 		if g.original != nil {
 			under = *g.original
 			under.width, under.height = m.width, m.height
 			under.fixOffset()
 		}
-		under.config.HintLevel = "none"
-		if under.err != "" && len(under.entries) == 0 {
-			// The animation cannot handle retry keys. Keep the error visible.
-			live = frame(display(under.cwd)+"\n  "+display(under.err)+strings.Repeat("\n", max(0, m.height-2)), m.width, m.height)
-		} else {
-			live = under.View()
+		live := under.View()
+		if t >= revealEnd {
+			return live
 		}
-	}
-	if t < revealEnd {
-		// Expand the search results around Home before changing folders.
-		route := g.route
-		route.query, route.editing = "", false
-		for i, folder := range practiceFolders[route.folder] {
-			if folder.Name() == "Home" {
-				route.cursor = i
-				break
-			}
-		}
-		practice := route.browser(&m)
-		if t <= revealStart {
-			return practice.View()
-		}
-		return m.sweep(practice.View(), live, float64(t-revealStart)/float64(revealEnd-revealStart))
-	}
-	if t < logoStart {
-		return live
+		// Strip hyperlinks before cutting through the reference mid-row.
+		from := ansi.Strip(m.completionView())
+		return m.sweep(from, live, float64(t-revealStart)/float64(revealEnd-revealStart))
 	}
 	// Slow the entire logo scene together, including the rain and glint.
-	art := finaleArt(m.width, m.height, int(((t - logoStart) / logoSlowdown).Milliseconds()))
+	art := finaleArt(m.width, m.height, int((t / logoSlowdown).Milliseconds()))
 	lines := make([]string, m.height)
 	start := max(0, (m.height-len(art))/2)
 	indent := strings.Repeat(" ", max(0, (m.width-lipgloss.Width(strings.Join(art, "\n")))/2))
@@ -331,8 +325,13 @@ func (m model) finaleScene(g *guideState) string {
 		lines[start+i] = indent + art[i]
 	}
 	logo := frame(strings.Join(lines, "\n"), m.width, m.height)
-	if t < logoStart+logoWipe {
-		return m.sweep(live, logo, float64(t-logoStart)/float64(logoWipe))
+	if t < logoWipe {
+		// The final Enter has advanced the route. Fade the last visible
+		// instruction, without drawing a spurious step 10 of 9.
+		closing := *g
+		closing.route.step = chooseHome
+		practice := closing.route.browser(&m)
+		return m.sweep(practice.routeView(&closing), logo, float64(t)/float64(logoWipe))
 	}
 	return logo
 }

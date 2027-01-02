@@ -58,10 +58,8 @@ var lessons = [...]lessonCard{
 		{"↓", "Highlight the next command"},
 	}},
 	marksLesson: {"Bookmarks", []instruction{
-		{"m", "Bookmark this folder"},
-		{"p", "Assign the letter p"},
-		{"M", "Try a named bookmark"},
-		{"Type project", "Name the bookmark"},
+		{"m", "Save the highlighted folder"},
+		{"b", "Browse saved folders"},
 	}},
 	actionsLesson: {"File actions", []instruction{
 		{"c", "Copy the path (practice only)"},
@@ -142,7 +140,7 @@ func (m model) startGuide(page lesson) (tea.Model, tea.Cmd) {
 	m.narrowedQuery, m.narrowed = "", nil
 	m.err, m.flash = "", ""
 	m.fixOffset()
-	m.detailID++ // ignore any outstanding request from the live listing
+	m.clearDetails()
 	return m, nil
 }
 
@@ -190,7 +188,7 @@ func (m model) lessonAt(page lesson) (tea.Model, tea.Cmd) {
 	m.err = ""
 	m.fixOffset()
 	if page <= browseLesson {
-		m.detailID++
+		m.clearDetails()
 		return m, nil
 	}
 	if m.guide.standalone && m.stamp == nil {
@@ -215,17 +213,32 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if key == "esc" || key == "q" {
 			return m.exitGuide()
 		}
+		if key != " " && key != "enter" {
+			return m, nil
+		}
+		if g.finale.revealing {
+			return m.exitGuide()
+		}
 		return m.finishPractice()
 	}
 	if g.route.step == routeComplete {
+		if key == "enter" {
+			m.mode = modeNormal
+			return m.startReveal()
+		}
 		if m.mode == modeHelp {
+			if key == "esc" || key == "?" || key == "q" {
+				m.helpScroll = 0
+			}
 			return m.updateHelp(key)
 		}
 		switch key {
 		case "?":
 			m.helpFrom, m.mode, m.helpScroll = modeNormal, modeHelp, 0
-		case "enter", "esc", "q":
+		case "esc", "q":
 			return m.exitGuide()
+		default:
+			m.helpScroll = scrollHelp(key, m.helpScroll, len(m.keyboardReference(false)), m.referenceHeight())
 		}
 		return m, nil
 	}
@@ -265,7 +278,7 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if g.page != commandsLesson && g.page != marksLesson {
 			return m, nil
 		}
-		if m.panel.kind == closed || m.panel.kind == quickSave {
+		if m.panel.kind == closed {
 			var cmds []tea.Cmd
 			for _, r := range k.Runes {
 				next, c := m.guideKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
@@ -366,40 +379,18 @@ func (m model) guideKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return next, cmd
 	case marksLesson:
-		switch m.panel.kind {
-		case closed:
-			if key == "m" && g.expects("m") {
-				m.panel.kind = quickSave
-				g.practice("m")
-			} else if key == "M" && g.expects("M") {
-				m.panel.kind = namedSave
-				g.practice("M")
+		if key == "m" && g.expects("m") {
+			g.feedback = "Saved for practice only."
+			g.practice("m")
+		} else if key == "b" && g.expects("b") {
+			path := m.cwd
+			if len(m.entries) > 0 && m.entries[m.cursor].IsDir() {
+				path = m.target()
 			}
-		case quickSave:
-			if key == "p" {
-				g.feedback = "Jump back with 'p"
-				m.panel = panel{}
-				g.practice("p")
-			}
-		case namedSave:
-			if g.finished() {
-				return m, nil
-			}
-			if key == "ctrl+u" {
-				m.panel.input = ""
-			} else if key == "backspace" && len(m.panel.input) > 0 {
-				m.panel.input = m.panel.input[:len(m.panel.input)-1]
-			}
-			for _, r := range k.Runes {
-				if bookmarkName.MatchString(m.panel.input + string(r)) {
-					m.panel.input += string(r)
-				}
-			}
-			g.feedback = ""
-			if m.panel.input == "project" {
-				g.practice("Type project")
-				g.feedback = "Jump here with nav project"
-			}
+			alias, _ := bookmarks{}.aliasFor(path)
+			m.panel = panel{kind: bookmarkList, marks: bookmarks{alias: []byte(path)}}
+			g.feedback = "Shell shortcut: nav " + alias
+			g.practice("b")
 		}
 	case actionsLesson:
 		if key == "up" || key == "down" || key == "j" || key == "k" {

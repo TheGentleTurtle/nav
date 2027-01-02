@@ -168,6 +168,22 @@ func (m model) routeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if k.Type == tea.KeyRunes && len(k.Runes) > 1 {
+		// A fast sequence of Vim keys may arrive in a single terminal
+		// read. Only replay movement, never treat arbitrary text as keys.
+		moves, query, search := strings.Cut(key, "/")
+		if strings.Trim(moves, "hjkl") != "" {
+			return m, nil
+		}
+		for _, move := range moves {
+			next, _ := m.routeKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{move}})
+			m = next.(model)
+			if g.menu {
+				return m, nil
+			}
+		}
+		if search && r.folder == practiceSearch {
+			r.typeQuery("/" + query)
+		}
 		return m, nil
 	}
 	b := r.browser(&m)

@@ -254,7 +254,13 @@ func tail(s string, width int) string {
 		return ""
 	}
 	if w := ansi.StringWidth(s); w > width {
-		return ansi.TruncateLeft(s, w-width+1, "…")
+		// If the cut falls inside a wide grapheme, TruncateLeft keeps
+		// the whole glyph. Advance one cell so the cursor still fits.
+		out := ansi.TruncateLeft(s, w-width+1, "…")
+		if ansi.StringWidth(out) > width {
+			out = ansi.TruncateLeft(s, w-width+2, "…")
+		}
+		return out
 	}
 	return s
 }
@@ -425,19 +431,33 @@ func (m model) directoryView(practice *guideState) string {
 	}
 	hint := m.hint("", "/ find  : commands  "+actions+"? help  q quit", "↑↓←→ move  ↵ select  / find  : commands  "+actions+"t tree  s sort  . hidden  , settings  ? help  q quit")
 	if m.filtering || m.filter != "" {
-		prompt := "/ " + display(m.filter)
+		prompt := display(m.filter)
 		if m.filtering {
 			prompt += "▏"
 			hint = m.hint("", "↑↓ move  / accept  Esc clear", "↑↓ move  → enter  / accept  Ctrl+U reset  Esc clear")
 		} else {
 			hint = m.hint("", "Esc clear  / edit  ? help", "Esc clear  / edit  ↵ select  ? help")
 		}
+		label := "Search: "
 		count := fmt.Sprintf("%d of %d", n, len(m.allEntries))
 		if m.searching {
 			count = "searching…"
 		}
+		if m.width < len(label)+ansi.StringWidth(count)+8 {
+			count = ""
+		}
+		if m.width < len(label)+2 {
+			label = ""
+		}
+		prompt = label + tail(prompt, m.width-len(label)-ansi.StringWidth(count)-1)
 		if m.height >= 4 {
-			lines = append(lines, columns(searchInput.Render(tail(prompt, m.width-ansi.StringWidth(count)-1)), dimStyle.Render(count), m.width))
+			lines = append(lines, columns(searchInput.Render(prompt), dimStyle.Render(count), m.width))
+		} else if practice == nil {
+			line := searchInput.Render(prompt)
+			if m.height == 1 {
+				return frame(line, m.width, 1)
+			}
+			return frame(strings.Join(lines, "\n")+"\n"+line, m.width, m.height)
 		} else {
 			hint = prompt
 		}

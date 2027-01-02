@@ -32,25 +32,31 @@ func (m model) helpSections() []helpSection {
 		renameKey = ":rename"
 	}
 	return []helpSection{
+		{"Getting around", []helpEntry{
+			{"↑ ↓", "Move the highlight"},
+			{"→ / ←", "Open a folder / go back"},
+			{"Enter", "Choose the highlighted folder"},
+			{"Space", "Choose the current folder"},
+			{"/", "Search this folder"},
+			{"q", "Quit without changing folders"},
+		}},
 		{"Commands & bookmarks", []helpEntry{
 			{":", "Find and run a command"},
 			{newKey, "Create a folder here"},
-			{renameKey, "Rename selected file or folder"},
+			{renameKey, "Rename the selected file or folder"},
 			{"p", "Toggle preview (72+ columns)"},
-			{"m + letter", "Save current folder"},
-			{"M", "Name current folder for nav NAME"},
-			{"' + letter", "Jump to saved folder"},
-			{"b", "Browse bookmarks · Ctrl+D removes"},
+			{"m", "Save the highlighted folder"},
+			{"b", "Browse bookmarks · Ctrl+D to remove"},
+			{"?", "Open help while browsing"},
 		}},
 		{"From your shell", []helpEntry{
 			{"nav --guide", "Replay the folder tutorial"},
+			{"nav --uninstall", "Remove nav · add --dry-run to preview"},
 			{"nav --setup", "Set up your shell and icons"},
-			{"nav --uninstall", "Remove exact wrappers and nav · add --dry-run to preview"},
+			{"nav NAME", "Jump to a saved folder"},
 			{"nav --help", "Show all shell options"},
 		}},
 		{"Navigation", []helpEntry{
-			{"↑ ↓", "Move up or down one row (wraps)"},
-			{"→ / ←", "Enter folder / go to parent"},
 			{"Vim keys", "h = ←   j = ↓   k = ↑   l = →"},
 			{"g / G", "Top / bottom"},
 			{"PgUp/PgDn", "Move one page"},
@@ -67,22 +73,18 @@ func (m model) helpSections() []helpSection {
 			{"Enter / Esc", "Save / cancel"},
 		}},
 		{"Actions", []helpEntry{
-			{"enter", "cd — folder = into; file = current dir"},
-			{"space", "cd into current directory (ignore cursor)"},
+			{"Enter on file", "Choose its folder or open with Smart Enter"},
 			{"o", "Open in default app"},
 			{"R", "Reveal in Finder"},
 			{"t", "Show file tree (interactive view)"},
 			{"c", "Copy path to clipboard"},
 		}},
 		{"View", []helpEntry{
-			{"/", "Fuzzy search"},
 			{"s", "Cycle sort: name -> modified -> size"},
 			{".", "Toggle hidden files"},
 		}},
 		{"System", []helpEntry{
 			{",", "Open settings"},
-			{"?", "Open this help"},
-			{"q", "Quit"},
 		}},
 		{"Tree mode", []helpEntry{
 			{"↑↓ or k/j", "Scroll one line"},
@@ -101,7 +103,8 @@ func (m model) helpSections() []helpSection {
 			{"type", "Fuzzy filter files by name"},
 			{"↑↓", "Move cursor in results"},
 			{"→ / ←", "Enter folder / go back"},
-			{"/", "Accept results, browse them"},
+			{"/ or Tab", "Keep results and browse"},
+			{"⌫ / Ctrl+U", "Delete character / clear search"},
 			{"enter", "cd into selection"},
 			{"esc", "Clear filter"},
 		}},
@@ -115,22 +118,45 @@ func (m model) helpSections() []helpSection {
 	}
 }
 
+// One keyboard reference for --help, the in-app page and the guide.
+func (m model) keyboardReference(plain bool) []string {
+	var rows []string
+	for _, section := range m.helpSections() {
+		title := section.title
+		if !plain {
+			title = "  " + tourSoft.Bold(true).Render(title)
+		}
+		rows = append(rows, title)
+		for _, e := range section.entries {
+			key := padCell(e.key, 16)
+			if !plain {
+				// Narrow terminals have little room after the key column.
+				// Wrap the description instead of dropping the actual action.
+				if m.width < 60 {
+					line := tourAccent.Render(e.key) + "  " + e.desc
+					rows = append(rows, strings.Split(ansi.Wrap(line, max(1, m.width-4), ""), "\n")...)
+					continue
+				}
+				key = tourAccent.Render(key)
+			}
+			desc := e.desc
+			if !plain && m.width < 80 {
+				desc = strings.ReplaceAll(ansi.Wrap(desc, m.width-24, ""), "\n", "\n"+strings.Repeat(" ", 22))
+			}
+			rows = append(rows, strings.Split("    "+key+"  "+desc, "\n")...)
+		}
+		rows = append(rows, "")
+	}
+	return rows
+}
+
 func (m model) renderedHelpLines() []string {
 	linkStyle := tourAccent.Underline(true).Bold(false)
 
 	var lines []string
 	lines = append(lines, "  "+tourKey.Render(" nav ")+tourSoft.Render("  /  ")+tourTitle.Render("Keyboard help")+tourSoft.Render("    v"+version))
 	lines = append(lines, "")
-	for _, sec := range m.helpSections() {
-		lines = append(lines, "  "+tourSoft.Bold(true).Render(sec.title))
-		for _, e := range sec.entries {
-			keyW := 15
-			k := e.key
-			k += strings.Repeat(" ", max(0, keyW-ansi.StringWidth(k)))
-			lines = append(lines, "    "+tourAccent.Render(k)+"  "+e.desc)
-		}
-		lines = append(lines, "")
-	}
+	lines = append(lines, m.keyboardReference(false)...)
 	lines = append(lines, "  "+tourSoft.Render("Website  ")+linkStyle.Render("https://getnav.dev"))
 	lines = append(lines, "  "+tourSoft.Render("Docs     ")+linkStyle.Render(docsURL))
 	lines = append(lines, "  "+tourSoft.Render("GitHub   ")+linkStyle.Render(projectURL))
@@ -142,36 +168,31 @@ func (m model) renderedHelpLines() []string {
 	return lines
 }
 
-func (m model) updateHelp(key string) (tea.Model, tea.Cmd) {
+func scrollHelp(key string, offset, count, height int) int {
+	last := max(0, count-height)
 	switch key {
-	case "esc", "q", "?":
+	case "pgdown":
+		offset += height
+	case "pgup":
+		offset -= height
+	case "up", "k":
+		offset--
+	case "down", "j":
+		offset++
+	case "g", "home":
+		offset = 0
+	case "G", "end":
+		offset = last
+	}
+	return min(last, max(0, offset))
+}
+
+func (m model) updateHelp(key string) (tea.Model, tea.Cmd) {
+	if key == "esc" || key == "q" || key == "?" {
 		m.mode = m.helpFrom
 		return m, nil
-	case "pgdown":
-		m.helpScroll = min(max(0, len(m.renderedHelpLines())-max(1, m.height-2)), m.helpScroll+max(1, m.height-2))
-	case "pgup":
-		m.helpScroll = max(0, m.helpScroll-max(1, m.height-2))
-	case "k", "up":
-		if m.helpScroll > 0 {
-			m.helpScroll--
-		}
-	case "j", "down":
-		lines := m.renderedHelpLines()
-		vh := max(1, m.height-2)
-		if m.helpScroll < len(lines)-vh {
-			m.helpScroll++
-		}
-	case "g":
-		m.helpScroll = 0
-	case "G":
-		lines := m.renderedHelpLines()
-		vh := max(1, m.height-2)
-		max := len(lines) - vh
-		if max < 0 {
-			max = 0
-		}
-		m.helpScroll = max
 	}
+	m.helpScroll = scrollHelp(key, m.helpScroll, len(m.renderedHelpLines()), max(1, m.height-2))
 	return m, nil
 }
 
@@ -179,13 +200,8 @@ func (m model) renderHelp() string {
 	var b strings.Builder
 	lines := m.renderedHelpLines()
 	vh := max(1, m.height-2)
-	if vh < 1 {
-		vh = 1
-	}
-	end := m.helpScroll + vh
-	if end > len(lines) {
-		end = len(lines)
-	}
+	m.helpScroll = scrollHelp("", m.helpScroll, len(lines), vh)
+	end := min(m.helpScroll+vh, len(lines))
 	for i := m.helpScroll; i < end; i++ {
 		b.WriteString(lines[i] + "\n")
 	}
@@ -199,5 +215,3 @@ func (m model) renderHelp() string {
 	b.WriteString("  " + columns(controls, keyHint("Esc", "Back"), min(84, m.width-4)))
 	return b.String()
 }
-
-// --- Settings ---
