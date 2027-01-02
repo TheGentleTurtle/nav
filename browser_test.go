@@ -46,6 +46,52 @@ func press(m *model, key string) tea.Cmd {
 
 func special(m *model, key tea.KeyType) tea.Cmd { return step(m, tea.KeyMsg{Type: key}) }
 
+func TestExitIgnoresBufferedInput(t *testing.T) {
+	for _, key := range []string{"enter", "space", "q", "ctrl+c"} {
+		t.Run(key, func(t *testing.T) {
+			m := fixture(t)
+			want := ""
+			switch key {
+			case "enter":
+				want = m.target()
+				special(&m, tea.KeyEnter)
+			case "space":
+				want = m.cwd
+				special(&m, tea.KeySpace)
+			case "q":
+				press(&m, "q")
+			case "ctrl+c":
+				special(&m, tea.KeyCtrlC)
+			}
+			// Bubble Tea can deliver another key before it runs tea.Quit.
+			if key == "space" {
+				special(&m, tea.KeyEnter)
+			} else {
+				special(&m, tea.KeySpace)
+			}
+			if m.selected != want {
+				t.Fatalf("exit changed selection from %q to %q", want, m.selected)
+			}
+			press(&m, "m")
+			if _, err := os.Stat(dataPath("bookmarks.json")); !os.IsNotExist(err) {
+				t.Fatal("buffered bookmark ran after exit")
+			}
+		})
+	}
+}
+
+func TestQueuedQuitStopsReplay(t *testing.T) {
+	m := fixture(t)
+	load := m.navigate(m.cwd)
+	special(&m, tea.KeyDown)
+	press(&m, "q")
+	press(&m, "m")
+	step(&m, load())
+	if _, err := os.Stat(dataPath("bookmarks.json")); !os.IsNotExist(err) || m.selected != "" {
+		t.Fatal("queued bookmark ran after quit")
+	}
+}
+
 func TestSearchAndBrowse(t *testing.T) {
 	m := fixture(t)
 	press(&m, "G")

@@ -71,6 +71,7 @@ type model struct {
 	width         int
 	err           string
 	selected      string
+	quitting      bool
 	showHidden    bool
 	history       map[string]string
 	filter        string
@@ -417,7 +418,23 @@ func action(message string, fn func() error) tea.Cmd {
 	return func() tea.Msg { return actionResult{message, fn(), false} }
 }
 
+// tea.Quit runs asynchronously. Freeze the result now so buffered keys
+// cannot change the selected path or run actions while the UI shuts down.
+func (m model) quit(path string) (tea.Model, tea.Cmd) {
+	m.selected, m.quitting, m.pending = path, true, nil
+	if m.cancel != nil {
+		m.cancel()
+	}
+	if m.stopPreview != nil {
+		m.stopPreview()
+	}
+	return m, tea.Quit
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.quitting {
+		return m, nil
+	}
 	var cmd tea.Cmd
 	switch v := msg.(type) {
 	case nameResult:
@@ -496,7 +513,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			next, c := m.key(k)
 			m = next.(model)
 			cmds = append(cmds, c)
-			if m.selected != "" {
+			if m.quitting {
 				break
 			}
 		}
@@ -526,7 +543,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil {
 			m.err = v.err.Error()
 		} else if v.quit {
-			return m, tea.Quit
+			return m.quit("")
 		} else {
 			m.flash = v.message
 			cmd = tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearFlashMsg{} })
@@ -569,7 +586,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				next, c := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 				m = next.(model)
 				cmds = append(cmds, c)
-				if m.panel.kind == confirmReplace || m.panel.kind == confirmDelete || m.selected != "" || (r == 'q' && !m.filtering && m.panel.kind == closed) {
+				if m.panel.kind == confirmReplace || m.panel.kind == confirmDelete || m.quitting || (r == 'q' && !m.filtering && m.panel.kind == closed) {
 					break
 				}
 			}
@@ -577,11 +594,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if key == "ctrl+c" {
-		m.clearDetails()
-		if m.cancel != nil {
-			m.cancel()
-		}
-		return m, tea.Quit
+		return m.quit("")
 	}
 	m.err = ""
 	if key == "ctrl+k" {
@@ -620,10 +633,7 @@ func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if quit {
-		if m.cancel != nil {
-			m.cancel()
-		}
-		return m, tea.Quit
+		return m.quit("")
 	}
 	if m.loading {
 		if key == "esc" {
@@ -750,7 +760,7 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 	case "b":
 		return m.openPanel(bookmarkList)
 	case "q":
-		return m, tea.Quit
+		return m.quit("")
 	case "p":
 		m.preview = !m.preview
 		if m.preview && !m.splitView() {
@@ -848,8 +858,7 @@ func (m model) activate(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if info.IsDir() {
-		m.selected = target
-		return m, tea.Quit
+		return m.quit(target)
 	}
 	if e.IsDir() {
 		m.err = "Folder changed · r to refresh"
@@ -869,6 +878,5 @@ func (m model) selectDir(path string) (tea.Model, tea.Cmd) {
 		m.err = "Folder changed · r to refresh"
 		return m, nil
 	}
-	m.selected = path
-	return m, tea.Quit
+	return m.quit(path)
 }

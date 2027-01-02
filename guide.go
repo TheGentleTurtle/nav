@@ -145,11 +145,11 @@ func (m model) startGuide(page lesson) (tea.Model, tea.Cmd) {
 }
 
 func (m model) exitGuide() (tea.Model, tea.Cmd) {
+	if m.guide.standalone {
+		return m.quit("")
+	}
 	if m.cancel != nil {
 		m.cancel()
-	}
-	if m.guide.standalone {
-		return m, tea.Quit
 	}
 	saved := *m.guide.original
 	saved.width, saved.height = m.width, m.height
