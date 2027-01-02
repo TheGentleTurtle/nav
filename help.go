@@ -56,9 +56,12 @@ func (m model) helpSections() []helpSection {
 			{"nav NAME", "Jump to a saved folder"},
 			{"nav --help", "Show all shell options"},
 		}},
-		{"In bookmarks", []helpEntry{
+		{"Bookmarks", []helpEntry{
+			{"M", "Name a bookmark or relink an existing one"},
+			{"b", "Browse saved names and paths"},
 			{"Enter", "Change your shell directory and quit"},
 			{"Shift+Enter / →", "Open the folder inside nav"},
+			{"Ctrl+R", "Rename a bookmark without moving the folder"},
 			{"Ctrl+D", "Remove a bookmark after confirmation"},
 		}},
 		{"Navigation", []helpEntry{
@@ -71,6 +74,7 @@ func (m model) helpSections() []helpSection {
 			{"~", "Jump to home directory"},
 		}},
 		{"Naming", []helpEntry{
+			{"⌘Z / Ctrl+Z", "Undo rename here · or type :undo"},
 			{"type", "Replace the selected name, keeping the file extension"},
 			{"← / →", "Edit the existing name"},
 			{"Ctrl+A", "Select the entire name, including the extension"},

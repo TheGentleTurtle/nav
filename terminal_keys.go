@@ -9,23 +9,23 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Ask terminals that support the Kitty keyboard protocol to distinguish
-// Shift+Enter only while the bookmark picker owns input. The keyboard stack
-// belongs to the alternate screen. Other terminals can always use Right.
+// Ask supporting terminals to distinguish Shift+Enter in the picker and
+// Command+Z while a rename can be undone. Leave text editors in normal mode.
 type terminalBrowser struct {
 	model
 	out io.Writer
 }
 
-func (t terminalBrowser) pickerOpen() bool {
-	return !t.quitting && t.guide == nil && t.panel.kind == bookmarkList
+func (t terminalBrowser) modifiedKeys() bool {
+	return !t.quitting && t.guide == nil && (t.panel.kind == bookmarkList ||
+		(t.mode == modeNormal && t.panel.kind == closed && !t.filtering && t.lastRename() >= 0))
 }
 
 func (t terminalBrowser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	wasOpen := t.pickerOpen()
+	wasOpen := t.modifiedKeys()
 	next, cmd := t.model.Update(msg)
 	t.model = next.(model)
-	if t.pickerOpen() != wasOpen {
+	if t.modifiedKeys() != wasOpen {
 		seq := ansi.PopKittyKeyboard(1)
 		if !wasOpen {
 			seq = ansi.PushKittyKeyboard(ansi.KittyDisambiguateEscapeCodes)
@@ -35,8 +35,8 @@ func (t terminalBrowser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return t, cmd
 }
 
-// Bubble Tea v1 drops modified Enter sequences. Translate them to the
-// picker's LF binding before decoding. Keep the file descriptor available
+// Bubble Tea v1 drops modified Enter and Super+Z sequences. Translate them
+// to the corresponding control keys. Keep the file descriptor available
 // for Bubble Tea's raw mode and cancellable reads.
 type terminalInput struct {
 	*os.File
@@ -49,11 +49,12 @@ func (r *terminalInput) Read(p []byte) (int, error) {
 }
 
 // Disambiguation also changes Esc and Ctrl keys. Translate only the small
-// set the picker handles. Never reinterpret an embedded key in pasted text.
-var pickerKeys = map[string]byte{
+// set nav handles. Never reinterpret an embedded key in pasted text.
+var modifiedKeys = map[string]byte{
 	"13;2u": '\n', "27;2;13~": '\n', "27u": 27,
 	"99;5u": 3, "100;5u": 4, "106;5u": 10, "107;5u": 11,
-	"110;5u": 14, "112;5u": 16, "117;5u": 21,
+	"110;5u": 14, "112;5u": 16, "114;5u": 18, "117;5u": 21,
+	"122;9u": 26, "122;5u": 26,
 }
 
 func (r *terminalInput) normalize(p []byte) int {
@@ -80,7 +81,7 @@ func (r *terminalInput) normalize(p []byte) int {
 		case "201~":
 			r.paste = false
 		}
-		if key, ok := pickerKeys[seq]; ok && !r.paste {
+		if key, ok := modifiedKeys[seq]; ok && !r.paste {
 			out = append(out, key)
 		} else {
 			out = append(out, p[:end]...)

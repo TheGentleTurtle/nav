@@ -12,7 +12,10 @@ import (
 
 type nameEdit struct {
 	source   os.FileInfo // nil for a new folder
-	selected bool        // selection spans the start of the name through the cursor
+	alias    string      // original name when editing a bookmark
+	undo     bool
+	quit     bool
+	selected bool // selection spans the start of the name through the cursor
 	saving   bool
 }
 
@@ -84,9 +87,22 @@ func (m model) nameKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	text := ""
 	switch key {
 	case "esc":
+		alias := p.edit.alias
 		m.panel = panel{}
+		if alias != "" {
+			return m.openPanel(bookmarkList)
+		}
 		return m, nil
 	case "enter":
+		if p.edit.alias != "" {
+			if err := renameBookmark(p.edit.alias, p.input, p.marks[p.edit.alias]); err != nil {
+				m.err = err.Error()
+				return m, nil
+			}
+			name := p.input
+			m.panel = panel{}
+			return m.bookmarkNotice("Saved · nav " + name)
+		}
 		return m.submitName()
 	case "ctrl+a":
 		p.cursor, p.edit.selected = len(p.input), true
@@ -150,7 +166,11 @@ func (m model) nameView() string {
 	p := m.panel
 	w := m.width
 	title, verb, context := "New folder", "Create", homePath(m.cwd)
-	if p.edit.source != nil {
+	if p.edit.alias != "" {
+		title, verb, context = "Rename bookmark", "Save", homePath(string(p.marks[p.edit.alias]))
+	} else if p.edit.undo {
+		title, verb, context = "Undo rename", "Undo", p.edit.source.Name()
+	} else if p.edit.source != nil {
 		title, verb, context = "Rename file", "Rename", p.edit.source.Name()
 		if p.edit.source.IsDir() {
 			title = "Rename folder"

@@ -104,11 +104,14 @@ func (m model) menuView() string {
 	footer := keyHint("↑↓", "Move") + "    " + keyHint("Enter", verb)
 	if bookmarks {
 		footer = keyHint("Enter", "cd") + "   " + keyHint("→", "Open")
-		if w >= 44 {
+		if w >= 44 && m.guide == nil {
+			footer += "   " + keyHint("Ctrl+R", "Rename")
+		}
+		if w >= 61 && m.guide == nil {
 			footer += "   " + keyHint("Ctrl+D", "Remove")
 		}
-		if w >= 64 {
-			footer = keyHint("Enter", "cd") + "    " + keyHint("Shift+Enter / →", "Open") + "    " + keyHint("Ctrl+D", "Remove")
+		if w >= 74 && m.guide == nil {
+			footer = keyHint("Enter", "cd") + "  " + keyHint("Shift+Enter / →", "Open") + "  " + keyHint("Ctrl+R", "Rename") + "  " + keyHint("Ctrl+D", "Remove")
 		}
 	}
 	if w < 31 && !bookmarks {

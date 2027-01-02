@@ -289,3 +289,64 @@ func TestSearchLabelAndNarrowCursor(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameBookmarkFromPicker(t *testing.T) {
+	m := fixture(t)
+	path := m.target()
+	check(t, saveBookmark("work", m.cwd, nil))
+	press(&m, "mbalpha")
+	special(&m, tea.KeyCtrlR)
+	if !m.panel.edit.selected || m.panel.input != "alpha" || !strings.Contains(m.View(), "Rename bookmark") {
+		t.Fatal(m.View())
+	}
+	press(&m, "work")
+	special(&m, tea.KeyEnter)
+	if m.err == "" || m.panel.kind != editName {
+		t.Fatal("overwrote existing name")
+	}
+	special(&m, tea.KeyCtrlA)
+	press(&m, "../bad")
+	special(&m, tea.KeyEnter)
+	if m.err == "" {
+		t.Fatal("accepted path as alias")
+	}
+	special(&m, tea.KeyEsc)
+	if m.panel.kind != bookmarkList {
+		t.Fatal("lost picker")
+	}
+	special(&m, tea.KeyCtrlR)
+	press(&m, "project")
+	special(&m, tea.KeyEnter)
+	if m.panel.kind != closed || !strings.Contains(m.flash, "nav project") || !strings.Contains(m.View(), "★") {
+		t.Fatal(m.View())
+	}
+	if got, err := bookmarkTarget("project"); err != nil || got != path {
+		t.Fatal(got, err)
+	}
+	if _, err := bookmarkTarget("alpha"); err == nil {
+		t.Fatal("old name still exists")
+	}
+	if got, err := bookmarkTarget("work"); err != nil || got != m.cwd {
+		t.Fatal(got, err)
+	}
+}
+
+func TestStaleBookmarkPickerDoesNotJumpOrRename(t *testing.T) {
+	m := fixture(t)
+	press(&m, "mb")
+	check(t, saveBookmark("alpha", m.cwd, []byte(m.target())))
+	special(&m, tea.KeyEnter)
+	if m.quitting || m.err == "" || m.panel.kind != bookmarkList {
+		t.Fatal("stale jump")
+	}
+	special(&m, tea.KeyCtrlR)
+	press(&m, "replaced")
+	check(t, saveBookmark("alpha", m.target(), []byte(m.cwd)))
+	special(&m, tea.KeyEnter)
+	if m.err == "" || m.panel.kind != editName {
+		t.Fatal("stale rename")
+	}
+	if path, err := bookmarkTarget("alpha"); err != nil || path != m.target() {
+		t.Fatal(path, err)
+	}
+}

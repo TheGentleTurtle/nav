@@ -58,6 +58,7 @@ type model struct {
 	narrowed      []os.DirEntry
 	narrowedQuery string
 	panel         panel
+	renames       []renameRecord
 	shortcuts     map[string]string
 	preview       bool
 	previewLines  []string
@@ -570,6 +571,11 @@ func (m model) target() string {
 
 func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
+	if m.panel.edit.saving && key == "ctrl+c" {
+		// Finish both the filesystem and bookmark operations before exiting.
+		m.panel.edit.quit = true
+		return m, nil
+	}
 	if key != "ctrl+c" && m.guide != nil {
 		return m.guideKey(k)
 	}
@@ -753,6 +759,8 @@ func (m model) command(key string) (tea.Model, tea.Cmd) {
 		return m.openPanel(palette)
 	case "n", "N":
 		return m.startName(key == "N")
+	case "ctrl+z":
+		return m.undoRename()
 	case "m":
 		return m.markSelection()
 	case "M":

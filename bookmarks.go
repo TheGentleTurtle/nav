@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ func (m *model) reloadMarks() {
 }
 
 var bookmarkName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
+var invalidBookmarkName = errors.New("use 1–64 letters or digits, with . - _ allowed after the first")
 
 func dataPath(name string) string { return filepath.Join(filepath.Dir(configPath()), name) }
 
@@ -72,6 +74,9 @@ func (marks bookmarks) target(name string) (string, error) {
 	}
 	info, err := os.Stat(string(path))
 	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("folder missing · select its new location and use M to relink %s", name)
+		}
 		return "", err
 	}
 	if !info.IsDir() {
@@ -82,7 +87,7 @@ func (marks bookmarks) target(name string) (string, error) {
 
 func saveBookmark(name, path string, expected []byte) error {
 	if !bookmarkName.MatchString(name) {
-		return fmt.Errorf("use 1–64 letters or digits, with . - _ allowed after the first")
+		return invalidBookmarkName
 	}
 	marks, raw, err := readBookmarks()
 	if err != nil {
@@ -94,16 +99,74 @@ func saveBookmark(name, path string, expected []byte) error {
 	if path == "" {
 		delete(marks, name)
 	} else {
-		if !filepath.IsAbs(path) {
+		if !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
 			return fmt.Errorf("expected absolute bookmark path")
 		}
 		marks[name] = []byte(path)
 	}
+	return marks.save(raw)
+}
+
+func (marks bookmarks) edit(raw []byte) (*fileEdit, error) {
 	data, err := json.MarshalIndent(marks, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return &fileEdit{dataPath("bookmarks.json"), raw, append(data, '\n')}, nil
+}
+
+func (marks bookmarks) save(raw []byte) error {
+	edit, err := marks.edit(raw)
 	if err != nil {
 		return err
 	}
-	return replaceFile(dataPath("bookmarks.json"), raw, append(data, '\n'))
+	return edit.apply()
+}
+
+func renameBookmark(from, to string, expected []byte) error {
+	if !bookmarkName.MatchString(to) {
+		return invalidBookmarkName
+	}
+	marks, raw, err := readBookmarks()
+	if err != nil {
+		return err
+	}
+	if marks[from] == nil || string(marks[from]) != string(expected) {
+		return fmt.Errorf("bookmark changed · reopen bookmarks")
+	}
+	if from == to {
+		return nil
+	}
+	if marks[to] != nil {
+		return fmt.Errorf("name already taken · choose another")
+	}
+	marks[to] = marks[from]
+	delete(marks, from)
+	return marks.save(raw)
+}
+
+// Prepare a single conditional replacement before moving the directory.
+// Match whole path components, keeping all aliases and raw descendant bytes.
+func linkedBookmarks(from, to string) (*fileEdit, error) {
+	marks, raw, err := readBookmarks()
+	if err != nil {
+		return nil, err
+	}
+	changed := false
+	for name, b := range marks {
+		path := string(b)
+		if path == from || strings.HasPrefix(path, from+string(filepath.Separator)) {
+			marks[name] = []byte(to + path[len(from):])
+			changed = true
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	if strings.HasPrefix(dataPath("bookmarks.json"), from+string(filepath.Separator)) {
+		return nil, fmt.Errorf("folder contains the active bookmark file")
+	}
+	return marks.edit(raw)
 }
 
 // Match Enter's destination, including directory links. Never silently

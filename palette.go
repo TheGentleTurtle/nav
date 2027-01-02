@@ -46,7 +46,7 @@ var browserGroups = []struct {
 	items []choice
 }{
 	{"Files & folders", []choice{
-		{"New folder", "n"}, {"Rename file or folder", "N"}, {"Enter folder", "l"},
+		{"New folder", "n"}, {"Rename file or folder", "N"}, {"Undo rename", "ctrl+z"}, {"Enter folder", "l"},
 		{"Go to parent directory", "h"}, {"Go to home directory", "~"},
 	}},
 	{"Actions", []choice{
@@ -58,7 +58,7 @@ var browserGroups = []struct {
 		{"Toggle hidden files", "."}, {"Cycle sort order", "s"}, {"Refresh directory", "r"},
 	}},
 	{"Bookmarks", []choice{
-		{"Bookmark selected folder", "m"}, {"Browse bookmarks", "b"},
+		{"Bookmark selected folder", "m"}, {"Browse bookmarks", "b"}, {"Save bookmark with a name", "M"},
 	}},
 	{"Navigation", []choice{
 		{"Select highlighted entry", "enter"}, {"Select current directory", " "},
@@ -114,7 +114,7 @@ func loadShortcuts() (map[string]string, error) {
 		r, n := utf8.DecodeRuneInString(key)
 		valid := target == ":" || target == "!" || target == "M" || target == "'"
 		for _, c := range commands {
-			if key == ":" || (key == c.key && key != "n" && key != "N") {
+			if key == ":" || (key == c.key && key != "n" && key != "N" && key != "M") {
 				return nil, fmt.Errorf("shortcut %q is already used", key)
 			}
 			if target == c.key {
@@ -173,9 +173,11 @@ func (p panel) choices() []choice {
 		if p.kind == bookmarkList {
 			labels[i] = item.key + "   " + item.label
 		}
-		if p.kind == palette && item.key == "n" && len(p.input) >= 2 {
+		if p.kind == palette && len(p.input) >= 2 {
 			query := strings.ToLower(p.input)
-			if strings.HasPrefix("mkdir", query) || strings.HasPrefix("create folder", query) {
+			// Keep :rename ahead of "Undo rename" even for short prefixes.
+			if (item.key == "N" && strings.HasPrefix("rename", query)) ||
+				(item.key == "n" && (strings.HasPrefix("mkdir", query) || strings.HasPrefix("create folder", query))) {
 				labels[i] = p.input
 			}
 		}
@@ -243,8 +245,8 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+u":
 		p.input = ""
 		p.cursor = 0
-	case "enter", "ctrl+d", "right", "ctrl+j":
-		if k.Paste || k.Alt || (p.kind != bookmarkList && (key == "right" || key == "ctrl+j")) {
+	case "enter", "ctrl+d", "right", "ctrl+j", "ctrl+r":
+		if k.Paste || k.Alt || (p.kind != bookmarkList && key != "enter") {
 			return m, nil
 		}
 		if p.kind == namedSave {
@@ -258,11 +260,14 @@ func (m model) panelKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		id := items[p.cursor].key
+		if key == "ctrl+r" {
+			m.panel = panel{kind: editName, marks: p.marks, input: id, cursor: len(id),
+				edit: nameEdit{alias: id, selected: true}}
+			return m, nil
+		}
 		if key == "ctrl+d" {
-			if p.kind == bookmarkList {
-				p.kind = confirmDelete
-				p.input = id
-			}
+			p.kind = confirmDelete
+			p.input = id
 			return m, nil
 		}
 		if p.kind == bookmarkList {
@@ -358,7 +363,18 @@ func (m model) bookmarkNotice(message string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) openMark(name string, choose bool) (tea.Model, tea.Cmd) {
-	path, err := m.panel.marks.target(name)
+	marks, _, err := readBookmarks()
+	if err != nil {
+		m.err = err.Error()
+		return m, nil
+	}
+	if string(marks[name]) != string(m.panel.marks[name]) {
+		m.panel.marks, m.panel.cursor = marks, 0
+		m.indexMarks(marks)
+		m.err = "Bookmark changed · choose again"
+		return m, nil
+	}
+	path, err := marks.target(name)
 	if err != nil {
 		m.err = err.Error()
 		return m, nil
@@ -374,6 +390,8 @@ func (m model) openMark(name string, choose bool) (tea.Model, tea.Cmd) {
 // Keep the command IDs stable for keys.json while showing arrow shortcuts.
 func commandHint(key string) string {
 	switch key {
+	case "ctrl+z":
+		return "Ctrl+Z"
 	case "h", "left":
 		return "←"
 	case "j":
